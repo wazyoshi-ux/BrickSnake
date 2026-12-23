@@ -1,5 +1,6 @@
 #include "visual.h"
 #include "sprites.h"
+#include "motion.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -19,6 +20,7 @@ static const unsigned char glyphs[36][7] = {
 };
 static SDL_Renderer *r;
 static SDL_Texture *textures[5];
+static SDL_Texture *board_texture;
 enum { HEAD, BODY, APPLE, GEM, COIN };
 /* The HUD leaves 640 by 448 pixels for 20 by 14 square cells. */
 #if (640 % COLS) || (448 % ROWS) || ((640 / COLS) != (448 / ROWS))
@@ -49,6 +51,26 @@ static void sprite(int id,int x,int y,int w,int h,double angle) {
     SDL_Rect q={x,y,w,h};
     if(textures[id]) SDL_RenderCopyEx(r,textures[id],NULL,&q,angle,NULL,SDL_FLIP_NONE);
 }
+static SDL_Texture *make_board_texture(void) {
+    SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,BW,BH,32,SDL_PIXELFORMAT_RGBA32);
+    if(!s) return NULL;
+    Uint32 dark=SDL_MapRGB(s->format,26,45,44), light=SDL_MapRGB(s->format,29,50,47);
+    Uint32 edge=SDL_MapRGB(s->format,39,62,53), rivet=SDL_MapRGB(s->format,39,63,54);
+    Uint32 detail=SDL_MapRGB(s->format,42,70,56);
+    for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
+        int px=x*TW,py=y*TH;
+        SDL_Rect q={px,py,TW,TH}; SDL_FillRect(s,&q,(x+y)&1?dark:light);
+        q=(SDL_Rect){px,py,TW,1}; SDL_FillRect(s,&q,edge);
+        q=(SDL_Rect){px,py,1,TH}; SDL_FillRect(s,&q,edge);
+        q=(SDL_Rect){px+2,py+2,2,2}; SDL_FillRect(s,&q,rivet);
+        if((x*7+y*11)%13==0) {
+            q=(SDL_Rect){px+23,py+19,3,1}; SDL_FillRect(s,&q,detail);
+            q=(SDL_Rect){px+24,py+18,1,3}; SDL_FillRect(s,&q,detail);
+        }
+    }
+    SDL_Texture *t=SDL_CreateTextureFromSurface(r,s);
+    SDL_FreeSurface(s); return t;
+}
 int visual_init(SDL_Renderer *renderer) {
     r=renderer;
     for(int s=0;s<5;s++) {
@@ -63,9 +85,11 @@ int visual_init(SDL_Renderer *renderer) {
         if(!textures[s]) return 0;
         SDL_SetTextureBlendMode(textures[s],SDL_BLENDMODE_BLEND);
     }
+    board_texture=make_board_texture();
     return 1;
 }
 void visual_close(void) {
+    if(board_texture) { SDL_DestroyTexture(board_texture); board_texture=NULL; }
     for(int i=0;i<5;i++) if(textures[i]) { SDL_DestroyTexture(textures[i]); textures[i]=NULL; }
 }
 void visual_burst(Point cell,int kind) {
@@ -101,8 +125,6 @@ static void panel(int x,int y,int w,int h) {
     color(20,34,39); rect(x+2,y+2,w-4,h-4);
     color(62,98,87); rect(x+4,y+4,w-8,1);
 }
-static int cx(int i,const Game *g) { return BX+g->body[i].x*TW+TW/2; }
-static int cy(int i,const Game *g) { return BY+g->body[i].y*TH+TH/2; }
 /* Batch the strokes and round joints into one silhouette per color.
    Drawing the outline and fill separately keeps internal joints invisible. */
 static SDL_Rect stroke_shapes[CELLS*32];
@@ -113,35 +135,35 @@ static void stroke_circle(int *n,int x,int y,int radius) {
         stroke_shapes[(*n)++]=(SDL_Rect){x-dx,y+dy,dx*2+1,1};
     }
 }
-static void snake_stroke(const Game *g,int radius,int ox,int oy) {
+static void snake_stroke(const MotionPoint *path,int count,int radius,int ox,int oy) {
     int n=0;
-    for(int i=1;i<g->length;i++) {
-        int x1=cx(i-1,g)+ox,y1=cy(i-1,g)+oy;
-        int x2=cx(i,g)+ox,y2=cy(i,g)+oy;
+    for(int i=1;i<count;i++) {
+        int x1=path[i-1].x+ox,y1=path[i-1].y+oy;
+        int x2=path[i].x+ox,y2=path[i].y+oy;
         int rr=radius;
         if(y1==y2) stroke_shapes[n++]=(SDL_Rect){x1<x2?x1:x2,y1-rr,
             (x1>x2?x1-x2:x2-x1)+1,rr*2+1};
         else stroke_shapes[n++]=(SDL_Rect){x1-rr,y1<y2?y1:y2,rr*2+1,
             (y1>y2?y1-y2:y2-y1)+1};
     }
-    for(int i=0;i<g->length;i++) {
-        int joint=i==0 || i==g->length-1;
-        if(!joint) joint=(g->body[i-1].x!=g->body[i+1].x &&
-                          g->body[i-1].y!=g->body[i+1].y);
+    for(int i=0;i<count;i++) {
+        int joint=i==0 || i==count-1;
+        if(!joint) joint=(path[i-1].x!=path[i+1].x && path[i-1].y!=path[i+1].y);
         if(joint) {
-            stroke_circle(&n,cx(i,g)+ox,cy(i,g)+oy,radius);
+            stroke_circle(&n,path[i].x+ox,path[i].y+oy,radius);
         }
     }
     if(n) SDL_RenderFillRects(r,stroke_shapes,n);
 }
-static void snake_body(const Game *g) {
-    color(23,43,42); snake_stroke(g,13,0,0);
-    color(55,157,91); snake_stroke(g,11,0,0);
-    color(103,204,110); snake_stroke(g,2,-3,-5);
+static void snake_body(const Game *g,const MotionPoint *path,int count) {
+    color(23,43,42); snake_stroke(path,count,13,0,0);
+    color(55,157,91); snake_stroke(path,count,11,0,0);
+    color(103,204,110); snake_stroke(path,count,2,-3,-5);
     for(int pass=0;pass<3;pass++) {
         int n=0;
         for(int i=1;i<g->length-1;i++) {
-            int x=cx(i,g),y=cy(i,g),shift=(i&1)?2:-1;
+            MotionPoint p=motion_sample(path,count,i*TW);
+            int x=p.x,y=p.y,shift=(i&1)?2:-1;
             if(pass==0) stroke_shapes[n++]=(SDL_Rect){x-3+shift,y+1,6,3};
             if(pass==1) stroke_shapes[n++]=(SDL_Rect){x-3+shift,y,3,1};
             if(pass==2) stroke_shapes[n++]=(SDL_Rect){x+3+shift,y+4,2,2};
@@ -152,9 +174,10 @@ static void snake_body(const Game *g) {
         if(n) SDL_RenderFillRects(r,stroke_shapes,n);
     }
 }
-static void board(const Game *g) {
+static void board(const Game *g,const Game *old,float phase) {
     SDL_Rect clip={BX,BY,BW,BH}; SDL_RenderSetClipRect(r,&clip);
-    for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
+    if(board_texture) SDL_RenderCopy(r,board_texture,NULL,&clip);
+    else for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
         int px=BX+x*TW, py=BY+y*TH;
         if((x+y)&1) color(26,45,44); else color(29,50,47);
         rect(px,py,TW,TH);
@@ -167,9 +190,11 @@ static void board(const Game *g) {
         color(19,35,32); rect(x+5,y+25,22,3);
         sprite(APPLE+(g->foods%3),x,y,TW,TH,0);
     }
-    snake_body(g);
+    MotionPoint path[CELLS+2];
+    int count=motion_path(g,old,phase,path,TW,BX,BY);
+    snake_body(g,path,count);
     const double angles[]={270,0,90,180};
-    sprite(HEAD,BX+g->body[0].x*TW,BY+g->body[0].y*TH,TW,TH,angles[g->direction]);
+    sprite(HEAD,path[0].x-TW/2,path[0].y-TH/2,TW,TH,angles[g->direction]);
     for(int i=0;i<160;i++) if(sparks[i].life>0) {
         Particle *p=&sparks[i]; const unsigned char *c=sprite_palette[p->color];
         color(c[0],c[1],c[2]);
@@ -197,10 +222,10 @@ static void hud(const Game *g) {
         snprintf(value,sizeof(value),"%d",values[i]); text(x+82,9,2,value);
     }
 }
-void visual_draw(const Game *g,const char *heading,const char *subtitle,
+void visual_draw(const Game *g,const Game *old,float phase,const char *heading,const char *subtitle,
                  const char *const *items,int count,int selected) {
     color(15,25,30); SDL_RenderClear(r);
-    board(g);
+    board(g,old,phase);
     hud(g);
     if(heading) {
         SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);

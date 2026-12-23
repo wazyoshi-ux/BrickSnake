@@ -7,6 +7,6 @@ void visual_close(void);
 void visual_burst(Point cell, int kind);
 void visual_update(float dt);
 int visual_effects_active(void);
-void visual_draw(const Game *g, const char *heading, const char *subtitle,
+void visual_draw(const Game *g, const Game *previous, float phase, const char *heading, const char *subtitle,
                  const char *const *items, int count, int selected);
 #endif

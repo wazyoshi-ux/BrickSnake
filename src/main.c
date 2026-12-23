@@ -13,7 +13,10 @@ static Screen screen=TITLE;
 static int selected, running=1, sound_on=1, music_on=1;
 static char bestpath[1024], settingspath[1024];
 static Game game;
+static Game previous;
+static int has_motion;
 static Uint32 last_step;
+static Uint32 paused_elapsed;
 
 static void paths(void) {
     const char *dir=getenv("SNAKE_SAVE_DIR");
@@ -44,14 +47,17 @@ static int menu_count(void) { return screen==PAUSE_MENU?5:4; }
 static void start_game(void) {
     int best=game.best;
     game_reset(&game,SDL_GetTicks() ^ (uint32_t)time(NULL),best);
+    previous=game;
+    has_motion=0;
     screen=RUN; selected=0; last_step=SDL_GetTicks();
     audio_play(S_START);
 }
 static void pause_game(void) {
+    paused_elapsed=SDL_GetTicks()-last_step;
     game.status=PAUSED; screen=PAUSE_MENU; selected=0; audio_play(S_SELECT);
 }
 static void resume_game(void) {
-    game.status=PLAYING; screen=RUN; last_step=SDL_GetTicks(); audio_play(S_SELECT);
+    game.status=PLAYING; screen=RUN; last_step=SDL_GetTicks()-paused_elapsed; audio_play(S_SELECT);
 }
 static void back(void) {
     if(screen==DYING) return;
@@ -89,7 +95,9 @@ static void move(Direction d) {
     }
 }
 static void draw_frame(void) {
-    if(screen==RUN || screen==DYING) { visual_draw(&game,NULL,NULL,NULL,0,0); return; }
+    float phase=(float)(screen==PAUSE_MENU?paused_elapsed:(Uint32)(SDL_GetTicks()-last_step)) / game_interval(&game);
+    const Game *from=has_motion && (screen==RUN || screen==PAUSE_MENU)?&previous:NULL;
+    if(screen==RUN || screen==DYING) { visual_draw(&game,from,phase,NULL,NULL,NULL,0,0); return; }
     const char *items[5];
     items[0]=screen==TITLE?"PLAY":screen==PAUSE_MENU?"RESUME":"REPLAY";
     items[1]=sound_on?"SOUND ON":"SOUND OFF";
@@ -99,7 +107,7 @@ static void draw_frame(void) {
     const char *heading=screen==TITLE?"BRICK SNAKE":screen==PAUSE_MENU?"PAUSED":
                         game.status==WON?"YOU WIN":"GAME OVER";
     const char *sub=screen==TITLE?"ARCADE EDITION":screen==PAUSE_MENU?"GAME MENU":"ROUND ENDED";
-    visual_draw(&game,heading,sub,items,menu_count(),selected);
+    visual_draw(&game,from,phase,heading,sub,items,menu_count(),selected);
 }
 static SDL_Joystick *joystick;
 static int axis_latch[2];
@@ -133,6 +141,10 @@ int main(int argc,char **argv) {
     if(!r) r=SDL_CreateRenderer(win,-1,SDL_RENDERER_SOFTWARE);
     if(!r) { fprintf(stderr,"Renderer: %s\n",SDL_GetError()); SDL_DestroyWindow(win); SDL_Quit(); return 1; }
     SDL_RenderSetLogicalSize(r,640,480);
+    SDL_RendererInfo renderer_info;
+    SDL_GetRendererInfo(r,&renderer_info);
+    int vsync=(renderer_info.flags & SDL_RENDERER_PRESENTVSYNC)!=0;
+    Uint64 frequency=SDL_GetPerformanceFrequency(), deadline=SDL_GetPerformanceCounter();
     if(!visual_init(r)) {
         fprintf(stderr,"Textures: %s\n",SDL_GetError()); visual_close();
         SDL_DestroyRenderer(r); SDL_DestroyWindow(win); SDL_Quit(); return 1;
@@ -141,6 +153,7 @@ int main(int argc,char **argv) {
     SDL_JoystickEventState(SDL_ENABLE);
     if(SDL_NumJoysticks()>0) open_joystick(0);
     game_reset(&game,(uint32_t)time(NULL),load_best());
+    previous=game;
     Uint32 frame_time=SDL_GetTicks(); last_step=frame_time;
     int frames=0;
     while(running) {
@@ -198,10 +211,14 @@ int main(int argc,char **argv) {
         Uint32 now=SDL_GetTicks();
         visual_update((float)(Uint32)(now-frame_time)/1000.0f); frame_time=now;
         if(screen==DYING && !visual_effects_active()) { screen=END_MENU; selected=0; }
-        if(screen==RUN && (Uint32)(now-last_step)>=(Uint32)game_interval(&game)) {
+        int steps=0;
+        while(screen==RUN && (Uint32)(now-last_step)>=(Uint32)game_interval(&game) && steps<4) {
+            Uint32 interval=(Uint32)game_interval(&game);
             int oldscore=game.score, oldbest=game.best, oldfoods=game.foods;
             Point food=game.food;
-            game_step(&game); last_step=now;
+            previous=game;
+            game_step(&game); last_step+=interval; steps++;
+            has_motion=game.status==PLAYING;
             if(game.score!=oldscore) {
                 int level_up=game.foods/3>oldfoods/3 && game.foods/3<=14;
                 visual_burst(food,level_up?1:0);
@@ -215,6 +232,7 @@ int main(int argc,char **argv) {
                 } else { screen=END_MENU; audio_play(S_LEVEL); }
             }
         }
+        if(steps==4 && (Uint32)(now-last_step)>=(Uint32)game_interval(&game)) last_step=now;
         draw_frame();
         if(smoke) {
             frames++;
@@ -224,7 +242,15 @@ int main(int argc,char **argv) {
             }
             if(frames>300) return 2;
         }
-        SDL_Delay(8);
+        /* VSync normally paces presentation. Pace software renderers at 60 Hz. */
+        if(!vsync) {
+            deadline+=frequency/60;
+            Uint64 counter=SDL_GetPerformanceCounter();
+            if(counter<deadline) {
+                Uint32 delay=(Uint32)((deadline-counter)*1000/frequency);
+                if(delay) SDL_Delay(delay);
+            } else if(counter-deadline>frequency/15) deadline=counter;
+        }
     }
     if(joystick) SDL_JoystickClose(joystick);
     audio_close(); visual_close(); SDL_DestroyRenderer(r); SDL_DestroyWindow(win); SDL_Quit();
