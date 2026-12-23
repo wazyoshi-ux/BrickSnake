@@ -1,8 +1,8 @@
-# Brick Snake V2 · Arcade Edition
+# Brick Snake · Arcade Edition
 
 面向 TrimUI Brick / NextUI 的贪吃蛇街机版。使用 C99 和 SDL2，附带原创像素图、音效及背景音乐。
 
-## V2 内容
+## 游戏内容
 
 - 像素蛇头、蛇身、苹果、水晶和金币
 - 吃食物粒子、升级粒子、碰撞闪光
