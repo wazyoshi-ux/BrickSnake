@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brick Snake · Preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10171e;color:#dcece3;font:16px system-ui;display:grid;place-items:center;min-height:100vh}main{width:min(96vw,850px);padding:12px}canvas{display:block;width:100%;border:1px solid #31414a;image-rendering:pixelated}p{color:#9aaeb8;text-align:center}button{background:#24343b;color:#b4f5cc;border:1px solid #426153;border-radius:8px;padding:12px 18px;font-size:18px;cursor:pointer;touch-action:manipulation}.controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+</style>
+<main><canvas id="screen" width="640" height="480"></canvas><p>方向键 / WASD 移动 · 空格暂停或继续 · R 重开</p>
+<div class="controls"><button data-dir="3">←</button><button data-dir="0">↑</button><button data-dir="2">↓</button><button data-dir="1">→</button><button id="pause">暂停 / 继续</button><button id="restart">重开</button></div></main>
+<script>
+const ctx=document.getElementById('screen').getContext('2d');
+const delta=[[0,-1],[1,0],[0,1],[-1,0]];
+let body,food,dir,pending,status,score,best=0,foods,last=0;
+try{best=Number(localStorage.getItem('brick-snake-best'))||0}catch(e){}
+function same(a,b){return a[0]===b[0]&&a[1]===b[1]}
+function place(){
+  const free=[];
+  for(let y=0;y<16;y++)for(let x=0;x<20;x++)if(!body.some(p=>same(p,[x,y])))free.push([x,y]);
+  if(!free.length){status='YOU WIN';return}
+  food=free[Math.floor(Math.random()*free.length)];
+}
+function reset(){body=[[8,8],[7,8],[6,8],[5,8]];dir=1;pending=null;status='PLAYING';score=0;foods=0;last=performance.now();place()}
+function turn(d){if(status==='PLAYING'&&pending===null&&d!==dir&&(d+2)%4!==dir)pending=d}
+function toggle(){if(status==='PLAYING')status='PAUSED';else if(status==='PAUSED')status='PLAYING';else reset();last=performance.now()}
+function step(){
+  if(pending!==null)dir=pending;pending=null;
+  const [dx,dy]=delta[dir],p=[body[0][0]+dx,body[0][1]+dy],eat=same(p,food);
+  if(p[0]<0||p[0]>=20||p[1]<0||p[1]>=16||body.slice(0,eat?body.length:-1).some(q=>same(p,q))){status='GAME OVER';return}
+  body.unshift(p);
+  if(eat){score+=10;foods++;if(score>best){best=score;try{localStorage.setItem('brick-snake-best',best)}catch(e){}}place()}else body.pop();
+}
+function box(c,x,y,w,h){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function label(c,size,x,y,s){ctx.fillStyle=c;ctx.font='bold '+size+'px monospace';ctx.fillText(s,x,y)}
+function draw(){
+  box('#10171e',0,0,640,480);label('#58e0a3',27,16,42,'BRICK SNAKE');label('#718997',18,480,40,'ARCADE');
+  box('#2a3b45',14,63,444,356);
+  for(let y=0;y<16;y++)for(let x=0;x<20;x++)box((x+y)%2?'#18242b':'#1b2930',16+x*22,65+y*22,22,22);
+  if(status!=='YOU WIN'){box('#ff6f5c',20+food[0]*22,71+food[1]*22,14,14);box('#58e0a3',27+food[0]*22,67+food[1]*22,6,4)}
+  for(let i=body.length-1;i>=0;i--)box(i?'#37b57e':'#abffc1',18+body[i][0]*22,67+body[i][1]*22,18,18);
+  for(const [i,t,v] of [[0,'SCORE',score],[1,'BEST',best],[2,'LENGTH',body.length]]){
+    label('#718997',18,478,90+i*68,t);label('#dcece3',26,478,118+i*68,String(v))
+  }
+  label('#718997',17,16,458,'ARROWS TO MOVE');
+  if(status!=='PLAYING'){box('#0c161c',78,179,320,108);box('#58e0a3',78,179,320,3);label('#dcece3',28,100,222,status);label('#9aaeb8',17,100,257,'PRESS SPACE')}
+}
+function frame(now){if(status==='PLAYING'&&now-last>=Math.max(75,180-Math.floor(foods/3)*8)){step();last=now}draw();requestAnimationFrame(frame)}
+const keys={ArrowUp:0,w:0,ArrowRight:1,d:1,ArrowDown:2,s:2,ArrowLeft:3,a:3};
+addEventListener('keydown',e=>{if(e.key in keys){e.preventDefault();turn(keys[e.key])}else if(!e.repeat&&(e.code==='Space'||e.key==='Enter'||e.key==='p')){e.preventDefault();toggle()}else if(e.key==='r')reset()});
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>turn(Number(b.dataset.dir)));
+document.getElementById('pause').onclick=toggle;document.getElementById('restart').onclick=reset;
+reset();requestAnimationFrame(frame);
+</script></html>

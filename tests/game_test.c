@@ -1,0 +1,33 @@
+#include "../src/game.h"
+#include <assert.h>
+#include <stdio.h>
+static int eq(Point a, Point b) { return a.x==b.x && a.y==b.y; }
+int main(void) {
+    Game g;
+    game_reset(&g,42,100);
+    assert(g.length==4 && g.best==100 && g.status==PLAYING);
+    for(int i=0;i<g.length;i++) assert(!eq(g.food,g.body[i]));
+    game_turn(&g,LEFT);
+    assert(!g.turn_pending);
+    game_turn(&g,UP);
+    game_turn(&g,LEFT);
+    game_step(&g);
+    assert(g.body[0].x==8 && g.body[0].y==7 && g.direction==UP);
+    g.food=(Point){8,6};
+    game_step(&g);
+    assert(g.length==5 && g.score==10 && g.best==100);
+    g.status=PAUSED;
+    Point p=g.body[0]; game_step(&g); assert(eq(p,g.body[0]));
+    game_reset(&g,1,0);
+    for(int i=0;i<12;i++) game_step(&g);
+    assert(g.status==DEAD);
+    /* Moving into the departing tail is legal. */
+    game_reset(&g,1,0);
+    g.body[0]=(Point){2,2}; g.body[1]=(Point){2,3};
+    g.body[2]=(Point){1,3}; g.body[3]=(Point){1,2};
+    g.direction=UP; g.food=(Point){9,9};
+    game_turn(&g,LEFT); game_step(&g);
+    assert(g.status==PLAYING && eq(g.body[0],(Point){1,2}));
+    puts("All game tests passed.");
+    return 0;
+}
