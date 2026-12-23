@@ -1,170 +1,213 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "game.h"
+#include "audio.h"
+#include "visual.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-/* Five by seven bitmap characters, one byte per row. */
-static const unsigned char glyphs[36][7] = {
- {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
- {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
- {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14},
- {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
- {30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},
- {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},
- {7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
- {17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
- {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},
- {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
- {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
- {17,17,10,4,4,4,4},{31,1,2,4,8,16,31}
-};
-static SDL_Renderer *r;
-static void color(int r1,int g,int b) { SDL_SetRenderDrawColor(r,r1,g,b,255); }
-static void rect(int x,int y,int w,int h) { SDL_Rect a={x,y,w,h}; SDL_RenderFillRect(r,&a); }
-static void text(int x,int y,int scale,const char *s) {
-    for (;*s;++s,x+=6*scale) {
-        int n=-1;
-        if (*s>='0' && *s<='9') n=*s-'0';
-        if (*s>='A' && *s<='Z') n=10+*s-'A';
-        if (n<0) continue;
-        for (int row=0;row<7;++row) for (int col=0;col<5;++col)
-            if (glyphs[n][row] & (1 << (4-col))) rect(x+col*scale,y+row*scale,scale,scale);
-    }
+typedef enum { TITLE, RUN, PAUSE_MENU, END_MENU } Screen;
+static Screen screen=TITLE;
+static int selected, running=1, sound_on=1, music_on=1;
+static char bestpath[1024], settingspath[1024];
+static Game game;
+static Uint32 last_step;
+
+static void paths(void) {
+    const char *dir=getenv("SNAKE_SAVE_DIR");
+    if(!dir || !*dir) dir=".";
+    snprintf(bestpath,sizeof(bestpath),"%s/snake-best.txt",dir);
+    snprintf(settingspath,sizeof(settingspath),"%s/snake-settings.txt",dir);
 }
-static void draw(const Game *g) {
-    char buf[32];
-    color(16,23,30); SDL_RenderClear(r);
-    color(88,224,163); text(16,17,3,"BRICK SNAKE");
-    color(113,137,151); text(480,24,2,"ARCADE");
-    color(42,59,69); rect(14,63,444,356); 
-    for (int y=0;y<ROWS;++y) for (int x=0;x<COLS;++x) {
-        if ((x+y)%2) color(24,36,43); else color(27,41,48);
-        rect(16+x*22,65+y*22,22,22);
-    }
-    int fx=16+g->food.x*22, fy=65+g->food.y*22;
-    if (g->status!=WON) {
-        color(255,111,92); rect(fx+4,fy+6,14,13); rect(fx+7,fy+4,8,17);
-        color(255,190,130); rect(fx+7,fy+8,3,3);
-        color(88,224,163); rect(fx+11,fy+2,6,3);
-    }
-    for (int i=g->length-1;i>=0;--i) {
-        int x=16+g->body[i].x*22, y=65+g->body[i].y*22;
-        if (i==0) color(171,255,193); else color(55,181,126);
-        rect(x+2,y+2,18,18);
-        if (i==0) {
-            color(19,58,42);
-            int ex=9,ey=9;
-            if(g->direction==RIGHT) ex=14;
-            if(g->direction==LEFT) ex=5;
-            if(g->direction==UP) ey=5;
-            if(g->direction==DOWN) ey=14;
-            rect(x+ex,y+ey,3,3);
-        }
-    }
-    color(113,137,151); text(478,74,2,"SCORE");
-    color(236,245,235); snprintf(buf,sizeof(buf),"%d",g->score); text(478,96,3,buf);
-    color(113,137,151); text(478,142,2,"BEST");
-    color(88,224,163); snprintf(buf,sizeof(buf),"%d",g->best); text(478,164,3,buf);
-    color(113,137,151); text(478,212,2,"LENGTH");
-    color(236,245,235); snprintf(buf,sizeof(buf),"%d",g->length); text(478,234,3,buf);
-    color(42,59,69); rect(478,280,146,2);
-    color(153,174,184); text(478,296,2,"MENU PAUSE"); text(478,318,2,"SEL EXIT");
-    color(113,137,151); text(16,441,2,"D PAD MOVE"); text(220,441,2,"START REPLAY");
-    if (g->status!=PLAYING) {
-        color(12,22,28); rect(78,179,320,108);
-        color(88,224,163); rect(78,179,320,3);
-        color(236,245,235);
-        const char *label=g->status==PAUSED?"PAUSED":g->status==WON?"YOU WIN":"GAME OVER";
-        text(100,195,3,label);
-        color(153,174,184);
-        text(100,244,2,g->status==PAUSED?"START TO RESUME":"START TO REPLAY");
-    }
-    SDL_RenderPresent(r);
-}
-static char savepath[1024];
 static int load_best(void) {
-    int best=0; FILE *f=fopen(savepath,"r");
-    if(f) { if(fscanf(f,"%d",&best)!=1 || best<0 || best>1000000) best=0; fclose(f); }
-    return best;
+    int n=0; FILE *f=fopen(bestpath,"r");
+    if(f) { if(fscanf(f,"%d",&n)!=1 || n<0 || n>1000000) n=0; fclose(f); }
+    return n;
 }
-static void save_best(int best) {
-    FILE *f=fopen(savepath,"w");
-    if(f) { fprintf(f,"%d\n",best); fclose(f); }
-    else fprintf(stderr,"Cannot write score: %s\n",savepath);
+static void save_best(int n) {
+    FILE *f=fopen(bestpath,"w");
+    if(f) { fprintf(f,"%d\n",n); fclose(f); }
+    else fprintf(stderr,"Cannot save score: %s\n",bestpath);
 }
-static void toggle(Game *g, uint32_t *last) {
-    if(g->status==PLAYING) g->status=PAUSED;
-    else if(g->status==PAUSED) g->status=PLAYING;
-    else game_reset(g,SDL_GetTicks() ^ (uint32_t)time(NULL),g->best);
-    *last=SDL_GetTicks();
+static void load_settings(void) {
+    int s=1,m=1; FILE *f=fopen(settingspath,"r");
+    if(f) { if(fscanf(f,"%d %d",&s,&m)==2) { sound_on=!!s; music_on=!!m; } fclose(f); }
+}
+static void save_settings(void) {
+    FILE *f=fopen(settingspath,"w");
+    if(f) { fprintf(f,"%d %d\n",sound_on,music_on); fclose(f); }
+    else fprintf(stderr,"Cannot save settings: %s\n",settingspath);
+}
+static int menu_count(void) { return screen==PAUSE_MENU?5:4; }
+static void start_game(void) {
+    int best=game.best;
+    game_reset(&game,SDL_GetTicks() ^ (uint32_t)time(NULL),best);
+    screen=RUN; selected=0; last_step=SDL_GetTicks();
+    audio_play(S_START);
+}
+static void pause_game(void) {
+    game.status=PAUSED; screen=PAUSE_MENU; selected=0; audio_play(S_SELECT);
+}
+static void resume_game(void) {
+    game.status=PLAYING; screen=RUN; last_step=SDL_GetTicks(); audio_play(S_SELECT);
+}
+static void back(void) {
+    if(screen==RUN) pause_game();
+    else if(screen==PAUSE_MENU) resume_game();
+    else if(screen==END_MENU) { screen=TITLE; selected=0; audio_play(S_SELECT); }
+    else running=0;
+}
+static void confirm(void) {
+    if(screen==RUN) { pause_game(); return; }
+    if(selected==1 || selected==2) {
+        if(selected==1) sound_on=!sound_on; else music_on=!music_on;
+        audio_settings(sound_on,music_on); save_settings(); audio_play(S_SELECT);
+        return;
+    }
+    if(screen==TITLE) {
+        if(selected==0) start_game(); else if(selected==3) running=0;
+    } else if(screen==PAUSE_MENU) {
+        if(selected==0) resume_game();
+        else if(selected==3) start_game();
+        else if(selected==4) { screen=TITLE; selected=0; audio_play(S_SELECT); }
+    } else if(screen==END_MENU) {
+        if(selected==0) start_game();
+        else if(selected==3) { screen=TITLE; selected=0; audio_play(S_SELECT); }
+    }
+}
+static void move(Direction d) {
+    if(screen==RUN) { game_turn(&game,d); return; }
+    if(d==UP || d==DOWN) {
+        int count=menu_count();
+        selected=(selected+(d==UP?count-1:1))%count;
+        audio_play(S_SELECT);
+    }
+}
+static void draw_frame(void) {
+    if(screen==RUN) { visual_draw(&game,NULL,NULL,NULL,0,0); return; }
+    const char *items[5];
+    items[0]=screen==TITLE?"PLAY":screen==PAUSE_MENU?"RESUME":"REPLAY";
+    items[1]=sound_on?"SOUND ON":"SOUND OFF";
+    items[2]=music_on?"MUSIC ON":"MUSIC OFF";
+    items[3]=screen==TITLE?"EXIT":screen==PAUSE_MENU?"RESTART":"TITLE";
+    items[4]="TITLE";
+    const char *heading=screen==TITLE?"BRICK SNAKE":screen==PAUSE_MENU?"PAUSED":
+                        game.status==WON?"YOU WIN":"GAME OVER";
+    char score[32];
+    snprintf(score,sizeof(score),"SCORE %d",game.score);
+    const char *sub=screen==TITLE?"ARCADE EDITION":screen==PAUSE_MENU?"GAME MENU":score;
+    visual_draw(&game,heading,sub,items,menu_count(),selected);
+}
+static SDL_Joystick *joystick;
+static int axis_latch[2];
+static void open_joystick(int index) {
+    if(!joystick) joystick=SDL_JoystickOpen(index);
+    axis_latch[0]=axis_latch[1]=0;
+}
+static void axis_event(int axis,int value) {
+    if(axis<0 || axis>1) return;
+    int sign=value< -18000?-1:value>18000?1:0;
+    if(sign && sign!=axis_latch[axis]) {
+        if(axis==0) move(sign<0?LEFT:RIGHT);
+        else move(sign<0?UP:DOWN);
+    }
+    axis_latch[axis]=sign;
 }
 int main(int argc,char **argv) {
-    (void)argc; (void)argv;
-    const char *dir=getenv("SNAKE_SAVE_DIR");
-    snprintf(savepath,sizeof(savepath),"%s%ssnake-best.txt",dir?dir:".",dir?"/":"/");
+    int smoke=argc>1 && strcmp(argv[1],"--smoke-test")==0;
+    paths(); load_settings();
     SDL_SetMainReady();
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"0");
     if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_JOYSTICK|SDL_INIT_TIMER)<0) {
         fprintf(stderr,"SDL init: %s\n",SDL_GetError()); return 1;
     }
     Uint32 flags=SDL_WINDOW_ALLOW_HIGHDPI;
     if(getenv("SNAKE_FULLSCREEN")) flags|=SDL_WINDOW_FULLSCREEN_DESKTOP;
-    SDL_Window *win=SDL_CreateWindow("Brick Snake",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,720,flags);
+    SDL_Window *win=SDL_CreateWindow("Brick Snake Arcade",SDL_WINDOWPOS_CENTERED,
+                                      SDL_WINDOWPOS_CENTERED,960,720,flags);
     if(!win) { fprintf(stderr,"Window: %s\n",SDL_GetError()); SDL_Quit(); return 1; }
-    r=SDL_CreateRenderer(win,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
+    SDL_Renderer *r=SDL_CreateRenderer(win,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
     if(!r) r=SDL_CreateRenderer(win,-1,SDL_RENDERER_SOFTWARE);
     if(!r) { fprintf(stderr,"Renderer: %s\n",SDL_GetError()); SDL_DestroyWindow(win); SDL_Quit(); return 1; }
     SDL_RenderSetLogicalSize(r,640,480);
+    if(!visual_init(r)) {
+        fprintf(stderr,"Textures: %s\n",SDL_GetError()); visual_close();
+        SDL_DestroyRenderer(r); SDL_DestroyWindow(win); SDL_Quit(); return 1;
+    }
+    audio_init(); audio_settings(sound_on,music_on);
     SDL_JoystickEventState(SDL_ENABLE);
-    SDL_Joystick *joy=SDL_NumJoysticks()>0?SDL_JoystickOpen(0):NULL;
-    Game g; game_reset(&g,(uint32_t)time(NULL),load_best());
-    uint32_t last=SDL_GetTicks(); int running=1;
+    if(SDL_NumJoysticks()>0) open_joystick(0);
+    game_reset(&game,(uint32_t)time(NULL),load_best());
+    Uint32 frame_time=SDL_GetTicks(); last_step=frame_time;
+    int frames=0;
     while(running) {
+        if(smoke) {
+            if(frames==0) { confirm(); if(screen!=RUN) return 2; }
+            if(frames==1) { move(UP); pause_game(); if(screen!=PAUSE_MENU) return 2; }
+            if(frames==2) { selected=0; confirm(); if(screen!=RUN) return 2; }
+            if(frames==3) { visual_burst(game.food,1); audio_play(S_EAT); }
+        }
         SDL_Event e;
         while(SDL_PollEvent(&e)) {
             if(e.type==SDL_QUIT) running=0;
             if(e.type==SDL_KEYDOWN && !e.key.repeat) {
                 switch(e.key.keysym.sym) {
-                case SDLK_UP: case SDLK_w: game_turn(&g,UP); break;
-                case SDLK_RIGHT: case SDLK_d: game_turn(&g,RIGHT); break;
-                case SDLK_DOWN: case SDLK_s: game_turn(&g,DOWN); break;
-                case SDLK_LEFT: case SDLK_a: game_turn(&g,LEFT); break;
-                case SDLK_RETURN: case SDLK_SPACE: case SDLK_p: toggle(&g,&last); break;
-                case SDLK_r: if(g.status==DEAD || g.status==WON) toggle(&g,&last); break;
-                case SDLK_ESCAPE: case SDLK_q: running=0; break;
+                case SDLK_UP: case SDLK_w: move(UP); break;
+                case SDLK_DOWN: case SDLK_s: move(DOWN); break;
+                case SDLK_LEFT: case SDLK_a: move(LEFT); break;
+                case SDLK_RIGHT: case SDLK_d: move(RIGHT); break;
+                case SDLK_RETURN: case SDLK_SPACE: confirm(); break;
+                case SDLK_ESCAPE: case SDLK_p: back(); break;
+                case SDLK_r: if(screen==END_MENU) start_game(); break;
+                case SDLK_q: running=0; break;
                 default: break;
                 }
             }
-            if(e.type==SDL_JOYHATMOTION) {
-                if(e.jhat.value & SDL_HAT_UP) game_turn(&g,UP);
-                else if(e.jhat.value & SDL_HAT_RIGHT) game_turn(&g,RIGHT);
-                else if(e.jhat.value & SDL_HAT_DOWN) game_turn(&g,DOWN);
-                else if(e.jhat.value & SDL_HAT_LEFT) game_turn(&g,LEFT);
+            if(e.type==SDL_JOYDEVICEADDED && !joystick) open_joystick(e.jdevice.which);
+            if(e.type==SDL_JOYDEVICEREMOVED && joystick &&
+               e.jdevice.which==SDL_JoystickInstanceID(joystick)) {
+                SDL_JoystickClose(joystick); joystick=NULL;
             }
-            if(e.type==SDL_JOYAXISMOTION) {
-                if(e.jaxis.axis==0 && e.jaxis.value < -18000) game_turn(&g,LEFT);
-                if(e.jaxis.axis==0 && e.jaxis.value > 18000) game_turn(&g,RIGHT);
-                if(e.jaxis.axis==1 && e.jaxis.value < -18000) game_turn(&g,UP);
-                if(e.jaxis.axis==1 && e.jaxis.value > 18000) game_turn(&g,DOWN);
+            if(!joystick) continue;
+            SDL_JoystickID id=SDL_JoystickInstanceID(joystick);
+            if(e.type==SDL_JOYHATMOTION && e.jhat.which==id) {
+                if(e.jhat.value & SDL_HAT_UP) move(UP);
+                else if(e.jhat.value & SDL_HAT_DOWN) move(DOWN);
+                else if(e.jhat.value & SDL_HAT_LEFT) move(LEFT);
+                else if(e.jhat.value & SDL_HAT_RIGHT) move(RIGHT);
             }
-            if(e.type==SDL_JOYBUTTONDOWN) {
-                /* tg5040 raw joystick: Select 6, Start 7, Menu 8. */
-                if(e.jbutton.button==6) running=0;
-                if(e.jbutton.button==7 || e.jbutton.button==8) toggle(&g,&last);
+            if(e.type==SDL_JOYAXISMOTION && e.jaxis.which==id) axis_event(e.jaxis.axis,e.jaxis.value);
+            if(e.type==SDL_JOYBUTTONDOWN && e.jbutton.which==id) {
+                /* Raw tg5040 mapping: B 0, A 1, Select 6, Start 7, Menu 8. */
+                if(e.jbutton.button==1 || e.jbutton.button==7) confirm();
+                else if(e.jbutton.button==0 || e.jbutton.button==6 || e.jbutton.button==8) back();
             }
         }
-        uint32_t now=SDL_GetTicks();
-        if(g.status==PLAYING && (uint32_t)(now-last)>=(uint32_t)game_interval(&g)) {
-            int oldbest=g.best;
-            game_step(&g); last=now;
-            if(g.best>oldbest) save_best(g.best);
+        Uint32 now=SDL_GetTicks();
+        visual_update((float)(Uint32)(now-frame_time)/1000.0f); frame_time=now;
+        if(screen==RUN && (Uint32)(now-last_step)>=(Uint32)game_interval(&game)) {
+            int oldscore=game.score, oldbest=game.best, oldfoods=game.foods;
+            Point food=game.food;
+            game_step(&game); last_step=now;
+            if(game.score!=oldscore) {
+                int level_up=game.foods/3>oldfoods/3 && game.foods/3<=14;
+                visual_burst(food,level_up?1:0);
+                audio_play(level_up?S_LEVEL:S_EAT);
+            }
+            if(game.best>oldbest) save_best(game.best);
+            if(game.status==DEAD || game.status==WON) {
+                screen=END_MENU; selected=0;
+                if(game.status==DEAD) { visual_burst(game.body[0],2); audio_play(S_CRASH); }
+                else audio_play(S_LEVEL);
+            }
         }
-        draw(&g);
+        draw_frame();
+        if(smoke && ++frames>=8) running=0;
         SDL_Delay(8);
     }
-    if(joy) SDL_JoystickClose(joy);
-    SDL_DestroyRenderer(r); SDL_DestroyWindow(win); SDL_Quit();
+    if(joystick) SDL_JoystickClose(joystick);
+    audio_close(); visual_close(); SDL_DestroyRenderer(r); SDL_DestroyWindow(win); SDL_Quit();
     return 0;
 }
