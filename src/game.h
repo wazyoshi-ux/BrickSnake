@@ -2,7 +2,7 @@
 #define SNAKE_GAME_H
 #include <stdint.h>
 #define COLS 20
-#define ROWS 16
+#define ROWS 14
 #define CELLS (COLS * ROWS)
 typedef struct { int x, y; } Point;
 typedef enum { UP, RIGHT, DOWN, LEFT } Direction;

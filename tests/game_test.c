@@ -28,6 +28,22 @@ int main(void) {
     g.direction=UP; g.food=(Point){9,9};
     game_turn(&g,LEFT); game_step(&g);
     assert(g.status==PLAYING && eq(g.body[0],(Point){1,2}));
+    /* The final free square can be filled on the new board. */
+    game_reset(&g,1,0);
+    int n=0;
+    for(int x=COLS-2;x>=0;x--) g.body[n++]=(Point){x,0};
+    for(int y=1;y<ROWS;y++) {
+        if(y%2) for(int x=0;x<COLS;x++) g.body[n++]=(Point){x,y};
+        else for(int x=COLS-1;x>=0;x--) g.body[n++]=(Point){x,y};
+    }
+    assert(n==CELLS-1);
+    g.length=n; g.direction=RIGHT; g.food=(Point){COLS-1,0};
+    game_step(&g);
+    assert(g.status==WON && g.length==CELLS && g.score==10);
+    game_reset(&g,1,0);
+    g.body[0]=(Point){8,ROWS-1}; g.direction=DOWN;
+    game_step(&g);
+    assert(g.status==DEAD);
     puts("All game tests passed.");
     return 0;
 }

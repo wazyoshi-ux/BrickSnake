@@ -1,12 +1,12 @@
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'..','preview.html'),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const rectangles=[],labels=[];
+const rectangles=[],labels=[],drawnImages=[];
 const canvas=new Proxy({}, {get:(_,key)=>key==='fillRect'?(...args)=>rectangles.push(args):
-  key==='fillText'?(s)=>labels.push(s):()=>{},set:()=>true});
+  key==='fillText'?(s)=>labels.push(s):key==='drawImage'?(im)=>drawnImages.push(im.src):()=>{},set:()=>true});
 const element={getContext:()=>canvas};
 class Audio { play(){return Promise.resolve()} pause(){} }
-class Image { constructor(){this.complete=false} }
+class Image { constructor(){this.complete=true;this.naturalWidth=16} }
 const context={document:{getElementById:()=>element,querySelectorAll:()=>[]},
   Audio,Image,localStorage:{getItem:()=>null,setItem:()=>{}},
   performance:{now:()=>0},requestAnimationFrame:()=>{},addEventListener:()=>{},Math};
@@ -21,9 +21,11 @@ vm.runInContext(`
   draw();
 `,context);
 assert.deepEqual(labels.filter(s=>['SCORE','BEST','LEVEL','LENGTH'].includes(s)),['SCORE','BEST','LEVEL','LENGTH']);
-assert.ok(rectangles.some(([x,y,w,h])=>x===0&&y===32&&w===32&&h===28),'Top-left cell');
-assert.ok(rectangles.some(([x,y,w,h])=>x===608&&y===452&&w===32&&h===28),'Bottom-right cell');
+assert.ok(rectangles.some(([x,y,w,h])=>x===0&&y===32&&w===32&&h===32),'Top-left square cell');
+assert.ok(rectangles.some(([x,y,w,h])=>x===608&&y===448&&w===32&&h===32),'Bottom-right square cell');
 assert.ok(!labels.includes('GAMEPLAY'),'No external gameplay caption');
+assert.ok(drawnImages.some(s=>s.endsWith('head.png')),'Head sprite is drawn');
+assert.ok(!drawnImages.some(s=>s.endsWith('body.png')),'Body uses a continuous silhouette');
 vm.runInContext(`
   dir=1; pending=null; body[0]=[19,8]; step();
   if(screen!=='dying'||flash<=0||!particles.length) throw Error('death effect starts');
@@ -33,5 +35,15 @@ vm.runInContext(`
   if(screen!=='dying') throw Error('menu appeared early');
   for(let t=32;t<=1200;t+=16) frame(t);
   if(screen!=='end'||particles.length||flash>0) throw Error('menu must wait for effects');
+  screen='run'; body=[];
+  for(let x=COLS-2;x>=0;x--) body.push([x,0]);
+  for(let y=1;y<ROWS;y++) {
+    if(y%2) for(let x=0;x<COLS;x++) body.push([x,y]);
+    else for(let x=COLS-1;x>=0;x--) body.push([x,y]);
+  }
+  dir=1; pending=null; food=[COLS-1,0]; score=foods=0; step();
+  if(screen!=='win'||body.length!==COLS*ROWS) throw Error('full square board');
+  screen='run'; body=[[8,ROWS-1],[8,ROWS-2]]; dir=2; pending=null; step();
+  if(screen!=='dying') throw Error('bottom boundary');
 `,context);
 console.log('Browser preview logic checks passed.');

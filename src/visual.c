@@ -20,7 +20,10 @@ static const unsigned char glyphs[36][7] = {
 static SDL_Renderer *r;
 static SDL_Texture *textures[5];
 enum { HEAD, BODY, APPLE, GEM, COIN };
-/* A compact HUD sits above the 20 by 16 board. */
+/* The HUD leaves 640 by 448 pixels for 20 by 14 square cells. */
+#if (640 % COLS) || (448 % ROWS) || ((640 / COLS) != (448 / ROWS))
+#error Board cells must be square and fit the viewport exactly
+#endif
 enum { HUD=32, BX=0, BY=HUD, TW=640/COLS, TH=(480-HUD)/ROWS,
        BW=COLS*TW, BH=ROWS*TH };
 typedef struct { float x,y,vx,vy,life,maxlife; int color,size; } Particle;
@@ -100,10 +103,56 @@ static void panel(int x,int y,int w,int h) {
 }
 static int cx(int i,const Game *g) { return BX+g->body[i].x*TW+TW/2; }
 static int cy(int i,const Game *g) { return BY+g->body[i].y*TH+TH/2; }
-static void link(int x1,int y1,int x2,int y2,int thickness) {
-    int x=x1<x2?x1:x2, y=y1<y2?y1:y2;
-    rect(x-thickness/2,y-thickness/2,(x1>x2?x1-x2:x2-x1)+thickness,
-         (y1>y2?y1-y2:y2-y1)+thickness);
+/* Batch the strokes and round joints into one silhouette per color.
+   Drawing the outline and fill separately keeps internal joints invisible. */
+static SDL_Rect stroke_shapes[CELLS*32];
+static void stroke_circle(int *n,int x,int y,int radius) {
+    for(int dy=-radius;dy<=radius;dy++) {
+        int dx=radius;
+        while(dx*dx+dy*dy>radius*radius) --dx;
+        stroke_shapes[(*n)++]=(SDL_Rect){x-dx,y+dy,dx*2+1,1};
+    }
+}
+static void snake_stroke(const Game *g,int radius,int ox,int oy) {
+    int n=0;
+    for(int i=1;i<g->length;i++) {
+        int x1=cx(i-1,g)+ox,y1=cy(i-1,g)+oy;
+        int x2=cx(i,g)+ox,y2=cy(i,g)+oy;
+        int rr=i==g->length-1 && g->length>2 ? radius-4 : radius;
+        if(rr<1) rr=1;
+        if(y1==y2) stroke_shapes[n++]=(SDL_Rect){x1<x2?x1:x2,y1-rr,
+            (x1>x2?x1-x2:x2-x1)+1,rr*2+1};
+        else stroke_shapes[n++]=(SDL_Rect){x1-rr,y1<y2?y1:y2,rr*2+1,
+            (y1>y2?y1-y2:y2-y1)+1};
+    }
+    for(int i=0;i<g->length;i++) {
+        int joint=i==0 || i==g->length-1;
+        if(!joint) joint=(g->body[i-1].x!=g->body[i+1].x &&
+                          g->body[i-1].y!=g->body[i+1].y);
+        if(joint) {
+            int rr=i==g->length-1 && g->length>2 ? radius-4 : radius;
+            stroke_circle(&n,cx(i,g)+ox,cy(i,g)+oy,rr<1?1:rr);
+        }
+    }
+    if(n) SDL_RenderFillRects(r,stroke_shapes,n);
+}
+static void snake_body(const Game *g) {
+    color(23,43,42); snake_stroke(g,13,0,0);
+    color(55,157,91); snake_stroke(g,11,0,0);
+    color(103,204,110); snake_stroke(g,2,-3,-5);
+    for(int pass=0;pass<3;pass++) {
+        int n=0;
+        for(int i=1;i<g->length-1;i++) {
+            int x=cx(i,g),y=cy(i,g),shift=(i&1)?2:-1;
+            if(pass==0) stroke_shapes[n++]=(SDL_Rect){x-3+shift,y+1,6,3};
+            if(pass==1) stroke_shapes[n++]=(SDL_Rect){x-3+shift,y,3,1};
+            if(pass==2) stroke_shapes[n++]=(SDL_Rect){x+3+shift,y+4,2,2};
+        }
+        if(pass==0) color(37,112,70);
+        if(pass==1) color(151,223,132);
+        if(pass==2) color(70,166,91);
+        if(n) SDL_RenderFillRects(r,stroke_shapes,n);
+    }
 }
 static void board(const Game *g) {
     SDL_Rect clip={BX,BY,BW,BH}; SDL_RenderSetClipRect(r,&clip);
@@ -111,22 +160,18 @@ static void board(const Game *g) {
         int px=BX+x*TW, py=BY+y*TH;
         if((x+y)&1) color(26,45,44); else color(29,50,47);
         rect(px,py,TW,TH);
+        color(39,62,53); rect(px,py,TW,1); rect(px,py,1,TH);
         color(39,63,54); rect(px+2,py+2,2,2);
         if((x*7+y*11)%13==0) { color(42,70,56); rect(px+23,py+19,3,1); rect(px+24,py+18,1,3); }
     }
     if(g->status!=WON) {
         int x=BX+g->food.x*TW, y=BY+g->food.y*TH;
         color(19,35,32); rect(x+5,y+25,22,3);
-        sprite(APPLE+(g->foods%3),x+1,y,TH,TH,0);
+        sprite(APPLE+(g->foods%3),x,y,TW,TH,0);
     }
-    color(23,43,42);
-    for(int i=1;i<g->length;i++) link(cx(i,g),cy(i,g),cx(i-1,g),cy(i-1,g),23);
-    color(49,138,98);
-    for(int i=1;i<g->length;i++) link(cx(i,g),cy(i,g),cx(i-1,g),cy(i-1,g),19);
-    for(int i=g->length-1;i>=1;i--)
-        sprite(BODY,BX+g->body[i].x*TW+1,BY+g->body[i].y*TH,TH,TH,0);
+    snake_body(g);
     const double angles[]={270,0,90,180};
-    sprite(HEAD,BX+g->body[0].x*TW+1,BY+g->body[0].y*TH,TH,TH,angles[g->direction]);
+    sprite(HEAD,BX+g->body[0].x*TW,BY+g->body[0].y*TH,TW,TH,angles[g->direction]);
     for(int i=0;i<160;i++) if(sparks[i].life>0) {
         Particle *p=&sparks[i]; const unsigned char *c=sprite_palette[p->color];
         color(c[0],c[1],c[2]);
