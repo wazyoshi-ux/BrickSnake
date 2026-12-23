@@ -118,8 +118,7 @@ static void snake_stroke(const Game *g,int radius,int ox,int oy) {
     for(int i=1;i<g->length;i++) {
         int x1=cx(i-1,g)+ox,y1=cy(i-1,g)+oy;
         int x2=cx(i,g)+ox,y2=cy(i,g)+oy;
-        int rr=i==g->length-1 && g->length>2 ? radius-4 : radius;
-        if(rr<1) rr=1;
+        int rr=radius;
         if(y1==y2) stroke_shapes[n++]=(SDL_Rect){x1<x2?x1:x2,y1-rr,
             (x1>x2?x1-x2:x2-x1)+1,rr*2+1};
         else stroke_shapes[n++]=(SDL_Rect){x1-rr,y1<y2?y1:y2,rr*2+1,
@@ -130,8 +129,7 @@ static void snake_stroke(const Game *g,int radius,int ox,int oy) {
         if(!joint) joint=(g->body[i-1].x!=g->body[i+1].x &&
                           g->body[i-1].y!=g->body[i+1].y);
         if(joint) {
-            int rr=i==g->length-1 && g->length>2 ? radius-4 : radius;
-            stroke_circle(&n,cx(i,g)+ox,cy(i,g)+oy,rr<1?1:rr);
+            stroke_circle(&n,cx(i,g)+ox,cy(i,g)+oy,radius);
         }
     }
     if(n) SDL_RenderFillRects(r,stroke_shapes,n);

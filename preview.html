@@ -92,7 +92,7 @@ function snakeStroke(radius,ox,oy,color){
   const center=i=>[TW/2+body[i][0]*TW+ox,HUD+TH/2+body[i][1]*TH+oy];
   for(let i=1;i<body.length;i++){
     const [x1,y1]=center(i-1),[x2,y2]=center(i);
-    const r=Math.max(1,i===body.length-1&&body.length>2?radius-4:radius);
+    const r=radius;
     if(y1===y2)box(color,Math.min(x1,x2),y1-r,Math.abs(x2-x1)+1,2*r+1);
     else box(color,x1-r,Math.min(y1,y2),2*r+1,Math.abs(y2-y1)+1);
   }
@@ -100,7 +100,7 @@ function snakeStroke(radius,ox,oy,color){
     const joint=i===0||i===body.length-1||
       (body[i-1][0]!==body[i+1][0]&&body[i-1][1]!==body[i+1][1]);
     if(!joint)continue;
-    const [x,y]=center(i),r=Math.max(1,i===body.length-1&&body.length>2?radius-4:radius);
+    const [x,y]=center(i),r=radius;
     for(let dy=-r;dy<=r;dy++){
       let dx=r;while(dx*dx+dy*dy>r*r)dx--;
       box(color,x-dx,y+dy,2*dx+1,1);
