@@ -20,7 +20,9 @@ static const unsigned char glyphs[36][7] = {
 static SDL_Renderer *r;
 static SDL_Texture *textures[5];
 enum { HEAD, BODY, APPLE, GEM, COIN };
-enum { BX=16, BY=65, TILE=22, BW=COLS*TILE, BH=ROWS*TILE };
+/* A compact HUD sits above the 20 by 16 board. */
+enum { HUD=32, BX=0, BY=HUD, TW=640/COLS, TH=(480-HUD)/ROWS,
+       BW=COLS*TW, BH=ROWS*TH };
 typedef struct { float x,y,vx,vy,life,maxlife; int color,size; } Particle;
 static Particle sparks[160];
 static unsigned int seed=12345;
@@ -71,7 +73,7 @@ void visual_burst(Point cell,int kind) {
         for(int i=0;i<160;i++) if(sparks[i].life<=0) { slot=i; break; }
         if(slot<0) break;
         Particle *p=&sparks[slot];
-        p->x=BX+cell.x*TILE+TILE/2; p->y=BY+cell.y*TILE+TILE/2;
+        p->x=BX+cell.x*TW+TW/2; p->y=BY+cell.y*TH+TH/2;
         p->vx=(unit()-0.5f)*115; p->vy=(unit()-0.65f)*115;
         p->life=p->maxlife=0.3f+unit()*0.45f;
         p->color=kind==2?(unit()<0.5f?9:11):kind==1?(unit()<0.5f?12:15):(unit()<0.5f?5:12);
@@ -91,37 +93,35 @@ static void panel(int x,int y,int w,int h) {
     color(20,34,39); rect(x+2,y+2,w-4,h-4);
     color(62,98,87); rect(x+4,y+4,w-8,1);
 }
-static int cx(int i,const Game *g) { return BX+g->body[i].x*TILE+TILE/2; }
-static int cy(int i,const Game *g) { return BY+g->body[i].y*TILE+TILE/2; }
+static int cx(int i,const Game *g) { return BX+g->body[i].x*TW+TW/2; }
+static int cy(int i,const Game *g) { return BY+g->body[i].y*TH+TH/2; }
 static void link(int x1,int y1,int x2,int y2,int thickness) {
     int x=x1<x2?x1:x2, y=y1<y2?y1:y2;
     rect(x-thickness/2,y-thickness/2,(x1>x2?x1-x2:x2-x1)+thickness,
          (y1>y2?y1-y2:y2-y1)+thickness);
 }
 static void board(const Game *g) {
-    color(58,99,83); rect(BX-3,BY-3,BW+6,BH+6);
-    color(19,37,37); rect(BX-1,BY-1,BW+2,BH+2);
     SDL_Rect clip={BX,BY,BW,BH}; SDL_RenderSetClipRect(r,&clip);
     for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
-        int px=BX+x*TILE, py=BY+y*TILE;
+        int px=BX+x*TW, py=BY+y*TH;
         if((x+y)&1) color(26,45,44); else color(29,50,47);
-        rect(px,py,TILE,TILE);
+        rect(px,py,TW,TH);
         color(39,63,54); rect(px+2,py+2,2,2);
-        if((x*7+y*11)%13==0) { color(42,70,56); rect(px+15,py+13,3,1); rect(px+16,py+12,1,3); }
+        if((x*7+y*11)%13==0) { color(42,70,56); rect(px+23,py+19,3,1); rect(px+24,py+18,1,3); }
     }
     if(g->status!=WON) {
-        int x=BX+g->food.x*TILE, y=BY+g->food.y*TILE;
-        color(19,35,32); rect(x+4,y+18,15,3);
-        sprite(APPLE+(g->foods%3),x,y,TILE,TILE,0);
+        int x=BX+g->food.x*TW, y=BY+g->food.y*TH;
+        color(19,35,32); rect(x+5,y+25,22,3);
+        sprite(APPLE+(g->foods%3),x+1,y,TH,TH,0);
     }
     color(23,43,42);
-    for(int i=1;i<g->length;i++) link(cx(i,g),cy(i,g),cx(i-1,g),cy(i-1,g),17);
+    for(int i=1;i<g->length;i++) link(cx(i,g),cy(i,g),cx(i-1,g),cy(i-1,g),23);
     color(49,138,98);
-    for(int i=1;i<g->length;i++) link(cx(i,g),cy(i,g),cx(i-1,g),cy(i-1,g),13);
+    for(int i=1;i<g->length;i++) link(cx(i,g),cy(i,g),cx(i-1,g),cy(i-1,g),19);
     for(int i=g->length-1;i>=1;i--)
-        sprite(BODY,BX+g->body[i].x*TILE,BY+g->body[i].y*TILE,TILE,TILE,0);
+        sprite(BODY,BX+g->body[i].x*TW+1,BY+g->body[i].y*TH,TH,TH,0);
     const double angles[]={270,0,90,180};
-    sprite(HEAD,BX+g->body[0].x*TILE,BY+g->body[0].y*TILE,TILE,TILE,angles[g->direction]);
+    sprite(HEAD,BX+g->body[0].x*TW+1,BY+g->body[0].y*TH,TH,TH,angles[g->direction]);
     for(int i=0;i<160;i++) if(sparks[i].life>0) {
         Particle *p=&sparks[i]; const unsigned char *c=sprite_palette[p->color];
         color(c[0],c[1],c[2]);
@@ -130,53 +130,49 @@ static void board(const Game *g) {
     }
     SDL_RenderSetClipRect(r,NULL);
     if(flash>0) {
-        color(255,101,85); rect(BX-3,BY-3,BW+6,3); rect(BX-3,BY+BH,BW+6,3);
+        color(255,101,85); rect(BX,BY,BW,4); rect(BX,BY+BH-4,BW,4);
+        rect(BX,BY,4,BH); rect(BX+BW-4,BY,4,BH);
+    }
+}
+static void hud(const Game *g) {
+    const char *labels[]={"SCORE","BEST","LEVEL","LENGTH"};
+    int level=g->foods/3+1; if(level>15) level=15;
+    int values[]={g->score,g->best,level,g->length};
+    char value[32];
+    color(20,34,39); rect(0,0,640,HUD);
+    color(54,82,73); rect(0,30,640,2);
+    for(int i=0;i<4;i++) {
+        int x=i*160+12;
+        if(i) { color(54,82,73); rect(x-9,7,2,17); }
+        color(130,163,151); text(x,9,2,labels[i]);
+        color(i==1?106:239,i==1?232:245,i==1?157:216);
+        snprintf(value,sizeof(value),"%d",values[i]); text(x+82,9,2,value);
     }
 }
 void visual_draw(const Game *g,const char *heading,const char *subtitle,
                  const char *const *items,int count,int selected) {
-    char buf[32];
     color(15,25,30); SDL_RenderClear(r);
-    color(106,232,157); text(16,15,3,"BRICK SNAKE");
-    color(103,150,137); text(480,24,2,"ARCADE");
-    color(56,83,74); rect(16,48,608,2);
     board(g);
-    panel(472,63,152,354);
-    color(130,163,151); text(484,78,2,"SCORE");
-    color(239,245,216); snprintf(buf,sizeof(buf),"%d",g->score); text(484,99,3,buf);
-    color(130,163,151); text(484,141,2,"BEST");
-    color(106,232,157); snprintf(buf,sizeof(buf),"%d",g->best); text(484,162,3,buf);
-    color(130,163,151); text(484,204,2,"LEVEL");
-    int level=g->foods/3+1; if(level>15) level=15;
-    color(239,245,216); snprintf(buf,sizeof(buf),"%d",level); text(484,225,3,buf);
-    color(130,163,151); text(484,270,2,"LENGTH");
-    color(239,245,216); snprintf(buf,sizeof(buf),"%d",g->length); text(484,291,3,buf);
-    color(54,82,73); rect(484,335,124,2);
-    color(130,163,151); text(484,352,2,"NEXT SPEED");
-    for(int i=0;i<3;i++) {
-        if(i<g->foods%3) color(80,199,122); else color(48,76,65);
-        rect(484+i*40,374,34,6);
-    }
-    color(130,163,151); text(16,440,2,"D PAD MOVE"); text(220,440,2,"START PAUSE");
+    hud(g);
     if(heading) {
         SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(r,8,18,22,190); rect(0,0,640,480);
         SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
-        int top=78, height=112+count*34+28;
-        panel(112,top,416,height);
-        color(106,232,157); text(132,top+18,3,heading);
-        sprite(HEAD,464,top+10,48,48,0);
-        color(130,163,151); text(132,top+54,2,subtitle);
+        panel(112,48,416,384);
+        color(106,232,157); text(132,68,3,heading);
+        sprite(HEAD,462,58,48,48,0);
+        color(130,163,151); text(132,100,2,subtitle);
         for(int i=0;i<count;i++) {
-            int y=top+78+i*34;
+            int y=132+i*46;
             if(i==selected) {
-                color(49,94,72); rect(130,y,380,30);
-                color(106,232,157); rect(130,y,4,30); rect(141,y+12,5,5);
+                color(49,94,72); rect(128,y,384,38);
+                color(106,232,157); rect(128,y,4,38); rect(140,y+16,5,5);
                 color(239,245,216);
             } else color(150,179,162);
-            text(158,y+8,2,items[i]);
+            text(156,y+12,2,items[i]);
         }
-        color(130,163,151); text(132,top+83+count*34,2,"A SELECT  B BACK");
+        color(54,82,73); rect(128,386,384,2);
+        color(130,163,151); text(132,403,2,"A SELECT  B BACK"); text(362,403,2,"D PAD MOVE");
     }
     SDL_RenderPresent(r);
 }

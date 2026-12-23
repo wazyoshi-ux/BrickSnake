@@ -95,9 +95,7 @@ static void draw_frame(void) {
     items[4]="TITLE";
     const char *heading=screen==TITLE?"BRICK SNAKE":screen==PAUSE_MENU?"PAUSED":
                         game.status==WON?"YOU WIN":"GAME OVER";
-    char score[32];
-    snprintf(score,sizeof(score),"SCORE %d",game.score);
-    const char *sub=screen==TITLE?"ARCADE EDITION":screen==PAUSE_MENU?"GAME MENU":score;
+    const char *sub=screen==TITLE?"ARCADE EDITION":screen==PAUSE_MENU?"GAME MENU":"ROUND ENDED";
     visual_draw(&game,heading,sub,items,menu_count(),selected);
 }
 static SDL_Joystick *joystick;

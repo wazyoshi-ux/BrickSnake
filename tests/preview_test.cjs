@@ -1,7 +1,9 @@
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'..','preview.html'),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const canvas=new Proxy({}, {get:()=>()=>{},set:()=>true});
+const rectangles=[],labels=[];
+const canvas=new Proxy({}, {get:(_,key)=>key==='fillRect'?(...args)=>rectangles.push(args):
+  key==='fillText'?(s)=>labels.push(s):()=>{},set:()=>true});
 const element={getContext:()=>canvas};
 class Audio { play(){return Promise.resolve()} pause(){} }
 class Image { constructor(){this.complete=false} }
@@ -18,5 +20,9 @@ vm.runInContext(`
   confirm(); if(screen!=='run') throw Error('resume');
   draw();
 `,context);
+assert.deepEqual(labels.filter(s=>['SCORE','BEST','LEVEL','LENGTH'].includes(s)),['SCORE','BEST','LEVEL','LENGTH']);
+assert.ok(rectangles.some(([x,y,w,h])=>x===0&&y===32&&w===32&&h===28),'Top-left cell');
+assert.ok(rectangles.some(([x,y,w,h])=>x===608&&y===452&&w===32&&h===28),'Bottom-right cell');
+assert.ok(!labels.includes('GAMEPLAY'),'No external gameplay caption');
 assert.ok(true);
 console.log('Browser preview logic checks passed.');

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Brick Snake Arcade V2</title>
+<title>Brick Snake Arcade</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0f191e;color:#d6f6ad;font:16px system-ui;display:grid;place-items:center;min-height:100vh}
 main{width:min(96vw,850px);padding:14px}canvas{width:100%;display:block;image-rendering:pixelated;border:2px solid #3a6353;border-radius:6px}
@@ -64,8 +64,9 @@ function move(d){
   if(screen==='run'){if(pending===null&&d!==dir&&(d+2)%4!==dir)pending=d}
   else if(d===0||d===2){menu=(menu+items().length+(d===0?-1:1))%items().length;play('select')}
 }
+const HUD=32,TW=32,TH=28;
 function burst(p,hit){
-  for(let i=0;i<(hit?55:30);i++)particles.push({x:27+p[0]*22,y:76+p[1]*22,vx:(Math.random()-.5)*120,vy:(Math.random()-.7)*120,life:.3+Math.random()*.45,color:hit?'#ff6555':Math.random()<.5?'#92e889':'#ffdb72'});
+  for(let i=0;i<(hit?55:30);i++)particles.push({x:TW/2+p[0]*TW,y:HUD+TH/2+p[1]*TH,vx:(Math.random()-.5)*120,vy:(Math.random()-.7)*120,life:.3+Math.random()*.45,color:hit?'#ff6555':Math.random()<.5?'#92e889':'#ffdb72'});
 }
 function step(){
   if(pending!==null)dir=pending;pending=null;
@@ -84,37 +85,40 @@ function sprite(n,x,y,w,h,angle=0){
   c.save();c.translate(x+w/2,y+h/2);c.rotate(angle*Math.PI/180);c.drawImage(im,-w/2,-h/2,w,h);c.restore();
 }
 function draw(){
-  box('#0f191e',0,0,640,480);label('#6ae89d',28,16,39,'BRICK SNAKE');label('#679689',18,480,40,'ARCADE');
-  box('#386353',13,62,446,358);
+  // The 20 by 16 board fills the 640 by 480 viewport.
+  box('#0f191e',0,0,640,480);
   for(let y=0;y<16;y++)for(let x=0;x<20;x++){
-    box((x+y)%2?'#1a2d2c':'#1d322f',16+x*22,65+y*22,22,22);
-    box('#273f36',18+x*22,67+y*22,2,2);
+    box((x+y)%2?'#1a2d2c':'#1d322f',x*TW,HUD+y*TH,TW,TH);
+    box('#273f36',x*TW+2,HUD+y*TH+2,2,2);
+    if((x*7+y*11)%13===0){box('#2a4638',x*TW+23,HUD+y*TH+19,3,1);box('#2a4638',x*TW+24,HUD+y*TH+18,1,3)}
   }
-  if(screen!=='win')sprite(['apple','gem','coin'][foods%3],16+food[0]*22,65+food[1]*22,22,22);
+  if(body.length<320)sprite(['apple','gem','coin'][foods%3],food[0]*TW+2,HUD+food[1]*TH,TH,TH);
   for(let i=1;i<body.length;i++){
-    const a=body[i],b=body[i-1],x=27+a[0]*22,y=76+a[1]*22,xx=27+b[0]*22,yy=76+b[1]*22;
-    box('#17302b',Math.min(x,xx)-8,Math.min(y,yy)-8,Math.abs(x-xx)+16,Math.abs(y-yy)+16);
-    box('#318a62',Math.min(x,xx)-6,Math.min(y,yy)-6,Math.abs(x-xx)+12,Math.abs(y-yy)+12);
+    const a=body[i],b=body[i-1],x=TW/2+a[0]*TW,y=HUD+TH/2+a[1]*TH,xx=TW/2+b[0]*TW,yy=HUD+TH/2+b[1]*TH;
+    box('#17302b',Math.min(x,xx)-11,Math.min(y,yy)-11,Math.abs(x-xx)+22,Math.abs(y-yy)+22);
+    box('#318a62',Math.min(x,xx)-9,Math.min(y,yy)-9,Math.abs(x-xx)+18,Math.abs(y-yy)+18);
   }
-  for(let i=body.length-1;i>=0;i--)sprite(i?'body':'head',16+body[i][0]*22,65+body[i][1]*22,22,22,i?0:[270,0,90,180][dir]);
+  for(let i=body.length-1;i>=0;i--)sprite(i?'body':'head',body[i][0]*TW+2,HUD+body[i][1]*TH,TH,TH,i?0:[270,0,90,180][dir]);
   for(const p of particles)box(p.color,p.x,p.y,3,3);
-  box('#294143',472,63,152,354);box('#142227',474,65,148,350);
+  box('#142227',0,0,640,HUD);box('#365249',0,30,640,2);
   for(const [i,k,v] of [[0,'SCORE',score],[1,'BEST',best],[2,'LEVEL',Math.min(15,1+Math.floor(foods/3))],[3,'LENGTH',body.length]]){
-    label('#82a397',17,484,91+i*64,k);label('#d6f6ad',25,484,119+i*64,String(v));
+    const x=i*160+12;
+    if(i)box('#365249',x-9,7,2,17);
+    label('#82a397',16,x,21,k);label(i===1?'#6ae89d':'#eff5d8',16,x+82,21,String(v));
   }
-  label('#82a397',17,16,458,'D PAD MOVE');label('#82a397',17,220,458,'START PAUSE');
   if(screen!=='run'){
     box('rgba(8,18,22,.75)',0,0,640,480);
-    const list=items(),h=140+list.length*34;
-    box('#294143',112,78,416,h);box('#142227',114,80,412,h-4);
-    label('#6ae89d',26,132,121,screen==='title'?'BRICK SNAKE':screen==='pause'?'PAUSED':screen==='win'?'YOU WIN':'GAME OVER');
-    sprite('head',464,88,48,48);
-    label('#82a397',17,132,149,screen==='title'?'ARCADE EDITION':screen==='pause'?'GAME MENU':'SCORE '+score);
+    const list=items();
+    box('#294143',112,48,416,384);box('#142227',114,50,412,380);
+    label('#6ae89d',26,132,87,screen==='title'?'BRICK SNAKE':screen==='pause'?'PAUSED':screen==='win'?'YOU WIN':'GAME OVER');
+    sprite('head',462,58,48,48);
+    label('#82a397',17,132,115,screen==='title'?'ARCADE EDITION':screen==='pause'?'GAME MENU':'ROUND ENDED');
     list.forEach((s,i)=>{
-      if(i===menu)box('#315e48',130,156+i*34,380,30);
-      label(i===menu?'#d6f6ad':'#96b3a2',18,158,177+i*34,s);
+      if(i===menu){box('#315e48',128,132+i*46,384,38);box('#6ae89d',128,132+i*46,4,38)}
+      label(i===menu?'#d6f6ad':'#96b3a2',18,156,156+i*46,s);
     });
-    label('#82a397',16,132,180+list.length*34,'A SELECT  B BACK');
+    box('#365249',128,386,384,2);
+    label('#82a397',16,132,416,'A SELECT  B BACK');label('#82a397',16,362,416,'D PAD MOVE');
   }
 }
 let prev=performance.now();
