@@ -1,0 +1,33 @@
+name: Build NextUI pak
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: make test
+
+      - name: Build
+        run: |
+          docker pull ghcr.io/loveretro/tg5040-toolchain:latest
+          docker run --rm -v "$GITHUB_WORKSPACE:/root/workspace/game" -w /root/workspace/game ghcr.io/loveretro/tg5040-toolchain:latest make handheld
+
+      - name: Package
+        run: |
+          cd build
+          zip -r BrickSnake-NextUI.zip "Brick Snake.pak"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BrickSnake-NextUI
+          path: build/BrickSnake-NextUI.zip
+          if-no-files-found: error
