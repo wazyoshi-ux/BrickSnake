@@ -8,7 +8,7 @@
 #include <string.h>
 #include <time.h>
 
-typedef enum { TITLE, RUN, PAUSE_MENU, END_MENU } Screen;
+typedef enum { TITLE, RUN, PAUSE_MENU, DYING, END_MENU } Screen;
 static Screen screen=TITLE;
 static int selected, running=1, sound_on=1, music_on=1;
 static char bestpath[1024], settingspath[1024];
@@ -54,12 +54,14 @@ static void resume_game(void) {
     game.status=PLAYING; screen=RUN; last_step=SDL_GetTicks(); audio_play(S_SELECT);
 }
 static void back(void) {
+    if(screen==DYING) return;
     if(screen==RUN) pause_game();
     else if(screen==PAUSE_MENU) resume_game();
     else if(screen==END_MENU) { screen=TITLE; selected=0; audio_play(S_SELECT); }
     else running=0;
 }
 static void confirm(void) {
+    if(screen==DYING) return;
     if(screen==RUN) { pause_game(); return; }
     if(selected==1 || selected==2) {
         if(selected==1) sound_on=!sound_on; else music_on=!music_on;
@@ -78,6 +80,7 @@ static void confirm(void) {
     }
 }
 static void move(Direction d) {
+    if(screen==DYING) return;
     if(screen==RUN) { game_turn(&game,d); return; }
     if(d==UP || d==DOWN) {
         int count=menu_count();
@@ -86,7 +89,7 @@ static void move(Direction d) {
     }
 }
 static void draw_frame(void) {
-    if(screen==RUN) { visual_draw(&game,NULL,NULL,NULL,0,0); return; }
+    if(screen==RUN || screen==DYING) { visual_draw(&game,NULL,NULL,NULL,0,0); return; }
     const char *items[5];
     items[0]=screen==TITLE?"PLAY":screen==PAUSE_MENU?"RESUME":"REPLAY";
     items[1]=sound_on?"SOUND ON":"SOUND OFF";
@@ -145,7 +148,16 @@ int main(int argc,char **argv) {
             if(frames==0) { confirm(); if(screen!=RUN) return 2; }
             if(frames==1) { move(UP); pause_game(); if(screen!=PAUSE_MENU) return 2; }
             if(frames==2) { selected=0; confirm(); if(screen!=RUN) return 2; }
-            if(frames==3) { visual_burst(game.food,1); audio_play(S_EAT); }
+            if(frames==3) {
+                for(int i=0;i<game.length;i++) game.body[i]=(Point){COLS-1-i,8};
+                game.direction=RIGHT;
+                game.turn_pending=0; last_step=SDL_GetTicks()-(Uint32)game_interval(&game);
+            }
+            if(frames==4) {
+                if(screen!=DYING || !visual_effects_active()) return 2;
+                confirm(); back(); move(DOWN);
+                if(screen!=DYING) return 2;
+            }
         }
         SDL_Event e;
         while(SDL_PollEvent(&e)) {
@@ -185,6 +197,7 @@ int main(int argc,char **argv) {
         }
         Uint32 now=SDL_GetTicks();
         visual_update((float)(Uint32)(now-frame_time)/1000.0f); frame_time=now;
+        if(screen==DYING && !visual_effects_active()) { screen=END_MENU; selected=0; }
         if(screen==RUN && (Uint32)(now-last_step)>=(Uint32)game_interval(&game)) {
             int oldscore=game.score, oldbest=game.best, oldfoods=game.foods;
             Point food=game.food;
@@ -196,13 +209,21 @@ int main(int argc,char **argv) {
             }
             if(game.best>oldbest) save_best(game.best);
             if(game.status==DEAD || game.status==WON) {
-                screen=END_MENU; selected=0;
-                if(game.status==DEAD) { visual_burst(game.body[0],2); audio_play(S_CRASH); }
-                else audio_play(S_LEVEL);
+                selected=0;
+                if(game.status==DEAD) {
+                    screen=DYING; visual_burst(game.body[0],2); audio_play(S_CRASH);
+                } else { screen=END_MENU; audio_play(S_LEVEL); }
             }
         }
         draw_frame();
-        if(smoke && ++frames>=8) running=0;
+        if(smoke) {
+            frames++;
+            if(frames>4 && screen==END_MENU) {
+                if(visual_effects_active()) return 2;
+                running=0;
+            }
+            if(frames>300) return 2;
+        }
         SDL_Delay(8);
     }
     if(joystick) SDL_JoystickClose(joystick);

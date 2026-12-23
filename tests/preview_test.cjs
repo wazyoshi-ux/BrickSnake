@@ -24,5 +24,14 @@ assert.deepEqual(labels.filter(s=>['SCORE','BEST','LEVEL','LENGTH'].includes(s))
 assert.ok(rectangles.some(([x,y,w,h])=>x===0&&y===32&&w===32&&h===28),'Top-left cell');
 assert.ok(rectangles.some(([x,y,w,h])=>x===608&&y===452&&w===32&&h===28),'Bottom-right cell');
 assert.ok(!labels.includes('GAMEPLAY'),'No external gameplay caption');
-assert.ok(true);
+vm.runInContext(`
+  dir=1; pending=null; body[0]=[19,8]; step();
+  if(screen!=='dying'||flash<=0||!particles.length) throw Error('death effect starts');
+  confirm(); back(); move(0);
+  if(screen!=='dying') throw Error('input during death');
+  frame(16);
+  if(screen!=='dying') throw Error('menu appeared early');
+  for(let t=32;t<=1200;t+=16) frame(t);
+  if(screen!=='end'||particles.length||flash>0) throw Error('menu must wait for effects');
+`,context);
 console.log('Browser preview logic checks passed.');

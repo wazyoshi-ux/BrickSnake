@@ -88,6 +88,11 @@ void visual_update(float dt) {
         p->x+=p->vx*dt; p->y+=p->vy*dt; p->vy+=110*dt;
     }
 }
+int visual_effects_active(void) {
+    if(flash>0) return 1;
+    for(int i=0;i<160;i++) if(sparks[i].life>0) return 1;
+    return 0;
+}
 static void panel(int x,int y,int w,int h) {
     color(41,65,67); rect(x,y,w,h);
     color(20,34,39); rect(x+2,y+2,w-4,h-4);

@@ -28,7 +28,7 @@ function save(){try{localStorage.setItem('brick-snake-v2',JSON.stringify({best,s
 function musicUpdate(){if(active&&music)audio.music.play().catch(()=>{});else audio.music.pause()}
 function play(n){if(!sound)return;const a=audio[n];a.currentTime=0;a.play().catch(()=>{})}
 const delta=[[0,-1],[1,0],[0,1],[-1,0]];
-let body,food,dir,pending,score,foods,menu=0,last=0,particles=[];
+let body,food,dir,pending,score,foods,menu=0,last=0,particles=[],flash=0;
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
 function place(){
   const free=[];
@@ -36,10 +36,11 @@ function place(){
   if(!free.length)return;
   food=free[Math.floor(Math.random()*free.length)];
 }
-function reset(){body=[[8,8],[7,8],[6,8],[5,8]];dir=1;pending=null;score=foods=0;particles=[];place();last=performance.now()}
+function reset(){body=[[8,8],[7,8],[6,8],[5,8]];dir=1;pending=null;score=foods=0;particles=[];flash=0;place();last=performance.now()}
 reset();let screen='title';
 function items(){return [screen==='title'?'PLAY':screen==='pause'?'RESUME':'REPLAY',sound?'SOUND ON':'SOUND OFF',music?'MUSIC ON':'MUSIC OFF',screen==='title'?'EXIT':screen==='pause'?'RESTART':'TITLE',...(screen==='pause'?['TITLE']:[])]}
 function confirm(){
+  if(screen==='dying')return;
   active=true;musicUpdate();
   if(screen==='run'){screen='pause';menu=0;play('select');return}
   if(menu===1){sound=!sound;save();play('select');return}
@@ -52,6 +53,7 @@ function confirm(){
   screen='title';menu=0;play('select');
 }
 function back(){
+  if(screen==='dying')return;
   active=true;musicUpdate();
   if(screen==='run'){screen='pause';menu=0}
   else if(screen==='pause'){screen='run';last=performance.now()}
@@ -60,19 +62,21 @@ function back(){
   play('select');
 }
 function move(d){
+  if(screen==='dying')return;
   active=true;musicUpdate();
   if(screen==='run'){if(pending===null&&d!==dir&&(d+2)%4!==dir)pending=d}
   else if(d===0||d===2){menu=(menu+items().length+(d===0?-1:1))%items().length;play('select')}
 }
 const HUD=32,TW=32,TH=28;
 function burst(p,hit){
+  if(hit)flash=.35;
   for(let i=0;i<(hit?55:30);i++)particles.push({x:TW/2+p[0]*TW,y:HUD+TH/2+p[1]*TH,vx:(Math.random()-.5)*120,vy:(Math.random()-.7)*120,life:.3+Math.random()*.45,color:hit?'#ff6555':Math.random()<.5?'#92e889':'#ffdb72'});
 }
 function step(){
   if(pending!==null)dir=pending;pending=null;
   const [dx,dy]=delta[dir],p=[body[0][0]+dx,body[0][1]+dy],eat=same(p,food);
   if(p[0]<0||p[0]>=20||p[1]<0||p[1]>=16||body.slice(0,eat?body.length:-1).some(q=>same(p,q))){
-    screen='end';menu=0;burst(body[0],true);play('crash');return;
+    screen='dying';menu=0;burst(body[0],true);play('crash');return;
   }
   body.unshift(p);
   if(eat){score+=10;foods++;burst(food,false);play(foods%3===0?'level':'eat');if(score>best){best=score;save()}place();if(screen==='run'&&body.length===320){screen='win';menu=0}}
@@ -100,13 +104,17 @@ function draw(){
   }
   for(let i=body.length-1;i>=0;i--)sprite(i?'body':'head',body[i][0]*TW+2,HUD+body[i][1]*TH,TH,TH,i?0:[270,0,90,180][dir]);
   for(const p of particles)box(p.color,p.x,p.y,3,3);
+  if(flash>0){
+    box('#ff6555',0,HUD,640,4);box('#ff6555',0,476,640,4);
+    box('#ff6555',0,HUD,4,480-HUD);box('#ff6555',636,HUD,4,480-HUD);
+  }
   box('#142227',0,0,640,HUD);box('#365249',0,30,640,2);
   for(const [i,k,v] of [[0,'SCORE',score],[1,'BEST',best],[2,'LEVEL',Math.min(15,1+Math.floor(foods/3))],[3,'LENGTH',body.length]]){
     const x=i*160+12;
     if(i)box('#365249',x-9,7,2,17);
     label('#82a397',16,x,21,k);label(i===1?'#6ae89d':'#eff5d8',16,x+82,21,String(v));
   }
-  if(screen!=='run'){
+  if(screen!=='run'&&screen!=='dying'){
     box('rgba(8,18,22,.75)',0,0,640,480);
     const list=items();
     box('#294143',112,48,416,384);box('#142227',114,50,412,380);
@@ -126,7 +134,10 @@ function frame(now){
   const dt=Math.min(.05,(now-prev)/1000);prev=now;
   if(screen==='run'&&now-last>=Math.max(75,180-Math.floor(foods/3)*8)){step();last=now}
   for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=110*dt;p.life-=dt}
-  particles=particles.filter(p=>p.life>0);draw();requestAnimationFrame(frame);
+  particles=particles.filter(p=>p.life>0);
+  flash=Math.max(0,flash-dt);
+  if(screen==='dying'&&!particles.length&&flash===0){screen='end';menu=0}
+  draw();requestAnimationFrame(frame);
 }
 const keys={ArrowUp:0,w:0,ArrowRight:1,d:1,ArrowDown:2,s:2,ArrowLeft:3,a:3};
 addEventListener('keydown',e=>{
