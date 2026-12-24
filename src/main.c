@@ -1,5 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
+#define BRICK_MENU_UNIT 2
+#include "brick_menu.h"
 #include "game.h"
 #include "audio.h"
 #include "visual.h"
@@ -8,7 +10,7 @@
 #include <string.h>
 #include <time.h>
 
-typedef enum { TITLE, RUN, PAUSE_MENU, DYING, END_MENU } Screen;
+typedef enum { TITLE, RUN, PAUSE_MENU, DYING, END_MENU, HELP } Screen;
 static Screen screen=TITLE;
 static int selected, running=1, sound_on=1, music_on=1;
 static char bestpath[1024], settingspath[1024];
@@ -43,7 +45,11 @@ static void save_settings(void) {
     if(f) { fprintf(f,"%d %d\n",sound_on,music_on); fclose(f); }
     else fprintf(stderr,"Cannot save settings: %s\n",settingspath);
 }
-static int menu_count(void) { return screen==PAUSE_MENU?5:4; }
+/* Unified menu: main action, sound, music, secondary actions, EXIT last. */
+static int menu_count(void) {
+    if(screen==PAUSE_MENU) return 6;
+    return 5; /* TITLE, END_MENU and HELP all use five rows */
+}
 static void start_game(void) {
     int best=game.best;
     game_reset(&game,SDL_GetTicks() ^ (uint32_t)time(NULL),best);
@@ -65,29 +71,33 @@ static void back(void) {
     if(screen==RUN) pause_game();
     else if(screen==PAUSE_MENU) resume_game();
     else if(screen==END_MENU) { screen=TITLE; selected=0; audio_play(S_SELECT); }
-    else running=0;
+    else if(screen==HELP) { screen=TITLE; selected=BM_SLOT_ALT; audio_play(S_SELECT); }
+    else running=0; /* TITLE: B leaves the game */
 }
 static void confirm(void) {
     if(screen==DYING) return;
     if(screen==RUN) { pause_game(); return; }
-    if(selected==1 || selected==2) {
-        if(selected==1) sound_on=!sound_on; else music_on=!music_on;
+    if(screen==HELP) { back(); return; }
+    if(selected==BM_SLOT_SOUND || selected==BM_SLOT_MUSIC) {
+        if(selected==BM_SLOT_SOUND) sound_on=!sound_on; else music_on=!music_on;
         audio_settings(sound_on,music_on); save_settings(); audio_play(S_SELECT);
         return;
     }
+    if(selected==BM_EXIT_INDEX(menu_count())) { running=0; return; }
     if(screen==TITLE) {
-        if(selected==0) start_game(); else if(selected==3) running=0;
+        if(selected==BM_SLOT_MAIN) start_game();
+        else if(selected==BM_SLOT_ALT) { screen=HELP; audio_play(S_SELECT); }
     } else if(screen==PAUSE_MENU) {
-        if(selected==0) resume_game();
-        else if(selected==3) start_game();
+        if(selected==BM_SLOT_MAIN) resume_game();
+        else if(selected==BM_SLOT_ALT) start_game(); /* RESTART */
         else if(selected==4) { screen=TITLE; selected=0; audio_play(S_SELECT); }
     } else if(screen==END_MENU) {
-        if(selected==0) start_game();
-        else if(selected==3) { screen=TITLE; selected=0; audio_play(S_SELECT); }
+        if(selected==BM_SLOT_MAIN) start_game();
+        else if(selected==BM_SLOT_ALT) { screen=TITLE; selected=0; audio_play(S_SELECT); }
     }
 }
 static void move(Direction d) {
-    if(screen==DYING) return;
+    if(screen==DYING || screen==HELP) return;
     if(screen==RUN) { game_turn(&game,d); return; }
     if(d==UP || d==DOWN) {
         int count=menu_count();
@@ -99,15 +109,25 @@ static void draw_frame(void) {
     float phase=(float)(screen==PAUSE_MENU?paused_elapsed:(Uint32)(SDL_GetTicks()-last_step)) / game_interval(&game);
     const Game *from=has_motion && (screen==RUN || screen==PAUSE_MENU)?&previous:NULL;
     if(screen==RUN || screen==DYING) { visual_draw(&game,from,phase,NULL,NULL,NULL,0,0); return; }
-    const char *items[5];
-    items[0]=screen==TITLE?"PLAY":screen==PAUSE_MENU?"RESUME":"REPLAY";
-    items[1]=sound_on?"SOUND ON":"SOUND OFF";
-    items[2]=music_on?"MUSIC ON":"MUSIC OFF";
-    items[3]=screen==TITLE?"EXIT":screen==PAUSE_MENU?"RESTART":"TITLE";
-    items[4]="TITLE";
-    const char *heading=screen==TITLE?"BRICK SNAKE":screen==PAUSE_MENU?"PAUSED":
-                        game.status==WON?"YOU WIN":"GAME OVER";
-    const char *sub=screen==TITLE?"ARCADE EDITION":screen==PAUSE_MENU?"GAME MENU":"ROUND ENDED";
+    const char *items[BM_ROW_MAX],*heading,*sub;
+    if(screen==HELP) {
+        const char *help[]={"D PAD OR WASD TO TURN","EAT FOOD TO GROW","AVOID WALLS AND SELF",
+                            "THREE TURNS CAN QUEUE","B TO RETURN"};
+        visual_draw(&game,from,phase,"HOW TO PLAY","FIELD GUIDE",help,5,-1); return;
+    }
+    heading=screen==TITLE?"BRICK SNAKE":screen==PAUSE_MENU?"PAUSED":
+             game.status==WON?"YOU WIN":"GAME OVER";
+    sub=screen==TITLE?"ARCADE EDITION":screen==PAUSE_MENU?"GAME MENU":"ROUND ENDED";
+    items[BM_SLOT_MAIN]=screen==TITLE?BM_LABEL_START:screen==PAUSE_MENU?BM_LABEL_RESUME:BM_LABEL_RETRY;
+    items[BM_SLOT_SOUND]=sound_on?BM_LABEL_SOUND_ON:BM_LABEL_SOUND_OFF;
+    items[BM_SLOT_MUSIC]=music_on?BM_LABEL_MUSIC_ON:BM_LABEL_MUSIC_OFF;
+    if(screen==TITLE) {
+        items[3]="HOW TO PLAY"; items[4]=BM_LABEL_EXIT;
+    } else if(screen==PAUSE_MENU) {
+        items[3]=BM_LABEL_RESTART; items[4]=BM_LABEL_TITLE; items[5]=BM_LABEL_EXIT;
+    } else {
+        items[3]=BM_LABEL_TITLE; items[4]=BM_LABEL_EXIT;
+    }
     visual_draw(&game,from,phase,heading,sub,items,menu_count(),selected);
 }
 static SDL_Joystick *joystick;
@@ -118,7 +138,7 @@ static void open_joystick(int index) {
 }
 static void axis_event(int axis,int value) {
     if(axis<0 || axis>1) return;
-    int sign=value< -18000?-1:value>18000?1:0;
+    int sign=value< -BM_AXIS_THRESHOLD?-1:value>BM_AXIS_THRESHOLD?1:0;
     if(sign && sign!=axis_latch[axis]) {
         if(axis==0) move(sign<0?LEFT:RIGHT);
         else move(sign<0?UP:DOWN);
@@ -204,9 +224,10 @@ int main(int argc,char **argv) {
             }
             if(e.type==SDL_JOYAXISMOTION && e.jaxis.which==id) axis_event(e.jaxis.axis,e.jaxis.value);
             if(e.type==SDL_JOYBUTTONDOWN && e.jbutton.which==id) {
-                /* Raw tg5040 mapping: B 0, A 1, Select 6, Start 7, Menu 8. */
-                if(e.jbutton.button==1 || e.jbutton.button==7) confirm();
-                else if(e.jbutton.button==0 || e.jbutton.button==6 || e.jbutton.button==8) back();
+                /* Unified mapping: A / START confirm, B / SELECT / MENU back. */
+                if(e.jbutton.button==BM_BTN_A || e.jbutton.button==BM_BTN_START) confirm();
+                else if(e.jbutton.button==BM_BTN_B || e.jbutton.button==BM_BTN_SELECT ||
+                        e.jbutton.button==BM_BTN_MENU) back();
             }
         }
         Uint32 now=SDL_GetTicks();

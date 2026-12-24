@@ -1,3 +1,5 @@
+#define BRICK_MENU_UNIT 2
+#include "brick_menu.h"
 #include "visual.h"
 #include "sprites.h"
 #include "motion.h"
@@ -327,21 +329,22 @@ void visual_draw(const Game *g,const Game *old,float phase,const char *heading,c
         SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(r,8,18,22,190); rect(0,0,640,480);
         SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_NONE);
-        panel(112,48,416,384);
-        color(106,232,157); text(132,68,3,heading);
+        panel(BM_PANEL_X,BM_PANEL_Y,BM_PANEL_W,BM_PANEL_H);
+        color(106,232,157); text(BM_TITLE_X,BM_TITLE_Y,BM_TITLE_SCALE,heading);
         sprite(HEAD,462,58,48,48,0);
-        color(130,163,151); text(132,100,2,subtitle);
+        color(130,163,151); text(BM_SUB_X,BM_SUB_Y,BM_SUB_SCALE,subtitle);
         for(int i=0;i<count;i++) {
-            int y=132+i*46;
+            int y=BM_ROW_Y(i);
             if(i==selected) {
-                color(49,94,72); rect(128,y,384,38);
-                color(106,232,157); rect(128,y,4,38); rect(140,y+16,5,5);
+                color(49,94,72); rect(BM_ROW_X,y,BM_ROW_W,BM_ROW_H);
+                color(106,232,157); rect(BM_ROW_X,y,BM_ROW_BAR_W,BM_ROW_H);
+                rect(BM_ROW_DOT_X,BM_ROW_DOT_Y(i),BM_ROW_DOT_W,BM_ROW_DOT_W);
                 color(239,245,216);
             } else color(150,179,162);
-            text(156,y+12,2,items[i]);
+            text(BM_ROW_TEXT_X,y+BM_ROW_TEXT_DY,BM_ROW_SCALE,items[i]);
         }
-        color(54,82,73); rect(128,386,384,2);
-        color(130,163,151); text(132,403,2,"A SELECT  B BACK"); text(362,403,2,"D PAD MOVE");
+        color(54,82,73); rect(BM_LINE_X,BM_LINE_Y,BM_LINE_W,BM_LINE_H);
+        color(130,163,151); text(BM_HINT_X,BM_HINT_Y,BM_HINT_SCALE,BM_HINT);
     }
     SDL_RenderPresent(r);
 }

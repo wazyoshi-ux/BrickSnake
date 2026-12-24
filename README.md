@@ -49,10 +49,14 @@ Tools/tg5040/Brick Snake.pak/
 
 | 操作 | TrimUI Brick | 电脑 |
 |---|---|---|
-| 移动 / 选择菜单 | 方向键 | 方向键 / WASD |
+| 移动 / 菜单上下选择 | 方向键 | 方向键 / WASD |
 | 确认 | A / START | 回车 / 空格 |
-| 暂停 / 返回 | MENU / B / SELECT | P / Esc |
-| 退出 | 返回标题菜单后选 EXIT | Q |
+| 暂停 / 返回 | B / SELECT / MENU | P / Esc |
+| 退出游戏 | 任意菜单选 EXIT，或标题菜单按 B | Q |
+
+## 统一菜单（本合集 5 款游戏一致）
+
+标题、暂停、结算与帮助界面使用同一套面板几何和固定槽位：第一项是主操作（START / RESUME / RETRY），随后是 SOUND ON/OFF、MUSIC ON/OFF，之后是游戏相关的次操作，**最后一项固定为 EXIT**，可直接退出游戏回到 NextUI。方向键上下移动光标，A / START 确认，B / SELECT / MENU 返回；在标题菜单按 B 也会退出。菜单面板、行位置、标签与按键映射由 `src/brick_menu.h` 统一定义。
 
 每个食物计 10 分，每吃三枚提升速度，最高 15 级。撞墙或身体后结束。暂停菜单可以重开或返回标题。
 
