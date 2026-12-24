@@ -109,7 +109,9 @@ static SDL_Texture *make_head_texture(void) {
         unsigned char idx=sprite_pixels[HEAD][y*16+x];
         const unsigned char *c=(idx>=1 && idx<=6)?skin_color(sk,idx):sprite_palette[idx];
         unsigned char *px=(unsigned char *)s->pixels+y*s->pitch+x*4;
-        memcpy(px,c,3); px[3]=255;
+        /* Index 0 is transparent; recolouring indices 1..6 must keep that
+           alpha or the head turns into an opaque black square. */
+        memcpy(px,c,3); px[3]=sprite_palette[idx][3];
     }
     SDL_Texture *t=SDL_CreateTextureFromSurface(r,s);
     SDL_FreeSurface(s);
@@ -211,7 +213,6 @@ int visual_effects_active(void) {
 static void panel(int x,int y,int w,int h) {
     color(41,65,67); rect(x,y,w,h);
     color(20,34,39); rect(x+2,y+2,w-4,h-4);
-    color(62,98,87); rect(x+4,y+4,w-8,1);
 }
 /* Batch the strokes and round joints into one silhouette per color.
    Drawing the outline and fill separately keeps internal joints invisible. */
