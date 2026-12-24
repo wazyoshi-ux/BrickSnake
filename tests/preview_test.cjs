@@ -16,6 +16,12 @@ vm.runInContext(`
   move(3); if(pending!==null) throw Error('reverse');
   move(0); step(); if(body[0][1]!==7) throw Error('turn');
   food=[8,6]; step(); if(score!==10||body.length!==5) throw Error('eat');
+  reset(); screen='run'; food=[0,0];
+  move(0); move(3); if(pending!==0||turns.length!==2) throw Error('queue');
+  step(); if(dir!==0||body[0][1]!==7) throw Error('queue step 1');
+  step(); if(dir!==3||body[0][0]!==7||body[0][1]!==7) throw Error('queue step 2');
+  if(turns.length!==0||pending!==null) throw Error('queue drained');
+  if(interval()!==130) throw Error('interval');
   back(); if(screen!=='pause') throw Error('pause');
   confirm(); if(screen!=='run') throw Error('resume');
   draw();
@@ -27,7 +33,7 @@ assert.ok(!labels.includes('GAMEPLAY'),'No external gameplay caption');
 assert.ok(drawnImages.some(s=>s.endsWith('head.png')),'Head sprite is drawn');
 assert.ok(!drawnImages.some(s=>s.endsWith('body.png')),'Body uses a continuous silhouette');
 vm.runInContext(`
-  dir=1; pending=null; body[0]=[19,8]; step();
+  dir=1; pending=null;turns=[]; body[0]=[19,8]; step();
   if(screen!=='dying'||flash<=0||!particles.length) throw Error('death effect starts');
   confirm(); back(); move(0);
   if(screen!=='dying') throw Error('input during death');
@@ -41,9 +47,9 @@ vm.runInContext(`
     if(y%2) for(let x=0;x<COLS;x++) body.push([x,y]);
     else for(let x=COLS-1;x>=0;x--) body.push([x,y]);
   }
-  dir=1; pending=null; food=[COLS-1,0]; score=foods=0; step();
+  dir=1; pending=null;turns=[]; food=[COLS-1,0]; score=foods=0; step();
   if(screen!=='win'||body.length!==COLS*ROWS) throw Error('full square board');
-  screen='run'; body=[[8,ROWS-1],[8,ROWS-2]]; dir=2; pending=null; step();
+  screen='run'; body=[[8,ROWS-1],[8,ROWS-2]]; dir=2; pending=null;turns=[]; step();
   if(screen!=='dying') throw Error('bottom boundary');
 `,context);
 console.log('Browser preview logic checks passed.');

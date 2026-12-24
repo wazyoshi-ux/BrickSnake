@@ -13,6 +13,8 @@ int main(void) {
     game_turn(&g,LEFT);
     game_step(&g);
     assert(g.body[0].x==8 && g.body[0].y==7 && g.direction==UP);
+    assert(g.turn_pending && g.pending==LEFT);
+    game_clear_turns(&g);
     g.food=(Point){8,6};
     game_step(&g);
     assert(g.length==5 && g.score==10 && g.best==100);
@@ -44,6 +46,27 @@ int main(void) {
     g.body[0]=(Point){8,ROWS-1}; g.direction=DOWN;
     game_step(&g);
     assert(g.status==DEAD);
+    /* Rapid consecutive turns execute on successive steps instead of being dropped. */
+    game_reset(&g,1,0); g.food=(Point){0,0};
+    game_turn(&g,UP); game_turn(&g,LEFT);
+    game_step(&g);
+    assert(g.direction==UP && g.body[0].x==8 && g.body[0].y==7);
+    game_step(&g);
+    assert(g.direction==LEFT && g.body[0].x==7 && g.body[0].y==7);
+    assert(!g.turn_pending);
+    /* A reversal relative to the queued turn is rejected. */
+    game_turn(&g,UP); game_turn(&g,DOWN);
+    assert(g.turn_pending && g.pending==UP);
+    game_step(&g);
+    assert(g.direction==UP && !g.turn_pending);
+    /* Queue depth is bounded. */
+    game_reset(&g,1,0); g.food=(Point){0,0};
+    game_turn(&g,UP); game_turn(&g,LEFT); game_turn(&g,DOWN); game_turn(&g,RIGHT);
+    assert(g.turn_count==3 && g.pending==UP);
+    /* Faster logical step interval. */
+    assert(game_interval(&g)==130);
+    g.foods=3; assert(game_interval(&g)==125);
+    g.foods=42; assert(game_interval(&g)==60);
     puts("All game tests passed.");
     return 0;
 }

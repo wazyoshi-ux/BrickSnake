@@ -164,7 +164,7 @@ int main(int argc,char **argv) {
             if(frames==3) {
                 for(int i=0;i<game.length;i++) game.body[i]=(Point){COLS-1-i,8};
                 game.direction=RIGHT;
-                game.turn_pending=0; last_step=SDL_GetTicks()-(Uint32)game_interval(&game);
+                game_clear_turns(&game); last_step=SDL_GetTicks()-(Uint32)game_interval(&game);
             }
             if(frames==4) {
                 if(screen!=DYING || !visual_effects_active()) return 2;

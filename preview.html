@@ -29,7 +29,8 @@ function musicUpdate(){if(active&&music)audio.music.play().catch(()=>{});else au
 function play(n){if(!sound)return;const a=audio[n];a.currentTime=0;a.play().catch(()=>{})}
 const delta=[[0,-1],[1,0],[0,1],[-1,0]];
 const COLS=20,ROWS=14,HUD=32,TW=32,TH=32;
-let body,food,dir,pending,score,foods,menu=0,last=0,prior=null,pausedTime=0,particles=[],flash=0;
+let body,food,dir,pending,turns=[],score,foods,menu=0,last=0,prior=null,pausedTime=0,particles=[],flash=0;
+const interval=()=>Math.max(60,130-Math.floor(foods/3)*5);
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
 function place(){
   const free=[];
@@ -37,7 +38,7 @@ function place(){
   if(!free.length)return;
   food=free[Math.floor(Math.random()*free.length)];
 }
-function reset(){body=[[8,8],[7,8],[6,8],[5,8]];dir=1;pending=null;score=foods=0;particles=[];flash=0;prior=null;place();last=performance.now()}
+function reset(){body=[[8,8],[7,8],[6,8],[5,8]];dir=1;pending=null;turns=[];score=foods=0;particles=[];flash=0;prior=null;place();last=performance.now()}
 reset();let screen='title';
 function items(){return [screen==='title'?'PLAY':screen==='pause'?'RESUME':'REPLAY',sound?'SOUND ON':'SOUND OFF',music?'MUSIC ON':'MUSIC OFF',screen==='title'?'EXIT':screen==='pause'?'RESTART':'TITLE',...(screen==='pause'?['TITLE']:[])]}
 function confirm(){
@@ -65,7 +66,10 @@ function back(){
 function move(d){
   if(screen==='dying')return;
   active=true;musicUpdate();
-  if(screen==='run'){if(pending===null&&d!==dir&&(d+2)%4!==dir)pending=d}
+  if(screen==='run'){
+    const ref=turns.length?turns[turns.length-1]:dir;
+    if(d!==ref&&(d+2)%4!==ref&&turns.length<3){turns.push(d);pending=turns[0]}
+  }
   else if(d===0||d===2){menu=(menu+items().length+(d===0?-1:1))%items().length;play('select')}
 }
 function burst(p,hit){
@@ -74,7 +78,8 @@ function burst(p,hit){
 }
 function step(){
   prior=body.map(p=>p.slice());
-  if(pending!==null)dir=pending;pending=null;
+  if(turns.length)dir=turns.shift();
+  pending=turns.length?turns[0]:null;
   const [dx,dy]=delta[dir],p=[body[0][0]+dx,body[0][1]+dy],eat=same(p,food);
   if(p[0]<0||p[0]>=COLS||p[1]<0||p[1]>=ROWS||body.slice(0,eat?body.length:-1).some(q=>same(p,q))){
     screen='dying';menu=0;burst(body[0],true);play('crash');return;
@@ -93,7 +98,7 @@ function center(p){return [TW/2+p[0]*TW,HUD+TH/2+p[1]*TH]}
 function mix(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]}
 function motionPath(){
   if(!prior||!['run','pause'].includes(screen))return body.map(center);
-  const t=Math.max(0,Math.min(1,(screen==='pause'?pausedTime:performance.now()-last)/Math.max(75,180-Math.floor(foods/3)*8)));
+  const t=Math.max(0,Math.min(1,(screen==='pause'?pausedTime:performance.now()-last)/interval()));
   const grew=body.length>prior.length;
   const p=[mix(center(prior[0]),center(body[0]),t)];
   for(let i=0;i<prior.length-(grew?0:1);i++)p.push(center(prior[i]));
@@ -176,10 +181,10 @@ let prev=performance.now();
 function frame(now){
   const dt=Math.min(.05,(now-prev)/1000);prev=now;
   let steps=0;
-  while(screen==='run'&&now-last>=Math.max(75,180-Math.floor(foods/3)*8)&&steps<4){
-    last+=Math.max(75,180-Math.floor(foods/3)*8);step();steps++;
+  while(screen==='run'&&now-last>=interval()&&steps<4){
+    last+=interval();step();steps++;
   }
-  if(steps===4&&now-last>=180)last=now;
+  if(steps===4&&now-last>=interval())last=now;
   for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=110*dt;p.life-=dt}
   particles=particles.filter(p=>p.life>0);
   flash=Math.max(0,flash-dt);
