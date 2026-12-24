@@ -32,7 +32,23 @@ typedef struct { float x,y,vx,vy,life,maxlife; int color,size; } Particle;
 static Particle sparks[160];
 static unsigned int seed=12345;
 static float flash;
+typedef struct {
+    unsigned char dark[3], light[3], edge[3], rivet[3], detail[3], hud[3], hud_line[3];
+} Theme;
+/* Low-saturation slate, charcoal and taupe tones. No greens, reds, purples or golds,
+   so the green snake and apple/gem/coin sprites always stand out. */
+static const Theme themes[] = {
+    {{28,36,46},{32,41,52},{41,52,64},{43,55,68},{50,62,76},{22,29,38},{48,60,72}},
+    {{34,35,38},{38,40,43},{49,51,55},{52,54,58},{60,62,67},{26,27,30},{56,58,62}},
+    {{40,36,33},{45,40,36},{56,50,45},{59,53,47},{68,60,53},{31,28,25},{63,56,50}},
+    {{24,34,48},{27,38,54},{36,48,66},{38,51,70},{44,58,78},{19,26,37},{42,55,74}},
+    {{36,39,43},{40,43,48},{52,56,62},{55,59,65},{63,68,75},{28,30,34},{58,63,70}},
+    {{38,35,40},{42,39,45},{54,50,57},{57,53,60},{66,61,69},{29,27,31},{61,57,64}}
+};
+#define THEME_COUNT ((int)(sizeof(themes)/sizeof(themes[0])))
+static int theme_start, theme_index;
 static unsigned int rnd(void) { seed=seed*1664525u+1013904223u; return seed; }
+static const Theme *theme_current(void) { return &themes[theme_index]; }
 static float unit(void) { return (float)(rnd()>>8)/16777216.0f; }
 static void color(int a,int b,int c) { SDL_SetRenderDrawColor(r,a,b,c,255); }
 static void rect(int x,int y,int w,int h) { SDL_Rect q={x,y,w,h}; SDL_RenderFillRect(r,&q); }
@@ -54,9 +70,12 @@ static void sprite(int id,int x,int y,int w,int h,double angle) {
 static SDL_Texture *make_board_texture(void) {
     SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,BW,BH,32,SDL_PIXELFORMAT_RGBA32);
     if(!s) return NULL;
-    Uint32 dark=SDL_MapRGB(s->format,26,45,44), light=SDL_MapRGB(s->format,29,50,47);
-    Uint32 edge=SDL_MapRGB(s->format,39,62,53), rivet=SDL_MapRGB(s->format,39,63,54);
-    Uint32 detail=SDL_MapRGB(s->format,42,70,56);
+    const Theme *th=theme_current();
+    Uint32 dark=SDL_MapRGB(s->format,th->dark[0],th->dark[1],th->dark[2]);
+    Uint32 light=SDL_MapRGB(s->format,th->light[0],th->light[1],th->light[2]);
+    Uint32 edge=SDL_MapRGB(s->format,th->edge[0],th->edge[1],th->edge[2]);
+    Uint32 rivet=SDL_MapRGB(s->format,th->rivet[0],th->rivet[1],th->rivet[2]);
+    Uint32 detail=SDL_MapRGB(s->format,th->detail[0],th->detail[1],th->detail[2]);
     for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
         int px=x*TW,py=y*TH;
         SDL_Rect q={px,py,TW,TH}; SDL_FillRect(s,&q,(x+y)&1?dark:light);
@@ -73,6 +92,9 @@ static SDL_Texture *make_board_texture(void) {
 }
 int visual_init(SDL_Renderer *renderer) {
     r=renderer;
+    seed=(unsigned int)SDL_GetTicks() ^ (unsigned int)SDL_GetPerformanceCounter();
+    theme_start=(int)(rnd() % (unsigned int)THEME_COUNT);
+    theme_index=theme_start;
     for(int s=0;s<5;s++) {
         SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormat(0,16,16,32,SDL_PIXELFORMAT_RGBA32);
         if(!surface) return 0;
@@ -91,6 +113,13 @@ int visual_init(SDL_Renderer *renderer) {
 void visual_close(void) {
     if(board_texture) { SDL_DestroyTexture(board_texture); board_texture=NULL; }
     for(int i=0;i<5;i++) if(textures[i]) { SDL_DestroyTexture(textures[i]); textures[i]=NULL; }
+}
+static void sync_theme(int foods) {
+    int want=(theme_start + foods/10) % THEME_COUNT;
+    if(want==theme_index && board_texture) return;
+    theme_index=want;
+    if(board_texture) { SDL_DestroyTexture(board_texture); board_texture=NULL; }
+    board_texture=make_board_texture();
 }
 void visual_burst(Point cell,int kind) {
     int count=kind==2?55:kind==1?34:20;
@@ -177,13 +206,20 @@ static void snake_body(const Game *g,const MotionPoint *path,int count) {
 static void board(const Game *g,const Game *old,float phase) {
     SDL_Rect clip={BX,BY,BW,BH}; SDL_RenderSetClipRect(r,&clip);
     if(board_texture) SDL_RenderCopy(r,board_texture,NULL,&clip);
-    else for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
-        int px=BX+x*TW, py=BY+y*TH;
-        if((x+y)&1) color(26,45,44); else color(29,50,47);
-        rect(px,py,TW,TH);
-        color(39,62,53); rect(px,py,TW,1); rect(px,py,1,TH);
-        color(39,63,54); rect(px+2,py+2,2,2);
-        if((x*7+y*11)%13==0) { color(42,70,56); rect(px+23,py+19,3,1); rect(px+24,py+18,1,3); }
+    else {
+        const Theme *th=theme_current();
+        for(int y=0;y<ROWS;y++) for(int x=0;x<COLS;x++) {
+            int px=BX+x*TW, py=BY+y*TH;
+            if((x+y)&1) color(th->dark[0],th->dark[1],th->dark[2]);
+            else color(th->light[0],th->light[1],th->light[2]);
+            rect(px,py,TW,TH);
+            color(th->edge[0],th->edge[1],th->edge[2]); rect(px,py,TW,1); rect(px,py,1,TH);
+            color(th->rivet[0],th->rivet[1],th->rivet[2]); rect(px+2,py+2,2,2);
+            if((x*7+y*11)%13==0) {
+                color(th->detail[0],th->detail[1],th->detail[2]);
+                rect(px+23,py+19,3,1); rect(px+24,py+18,1,3);
+            }
+        }
     }
     if(g->status!=WON) {
         int x=BX+g->food.x*TW, y=BY+g->food.y*TH;
@@ -212,11 +248,12 @@ static void hud(const Game *g) {
     int level=g->foods/3+1; if(level>15) level=15;
     int values[]={g->score,g->best,level,g->length};
     char value[32];
-    color(20,34,39); rect(0,0,640,HUD);
-    color(54,82,73); rect(0,30,640,2);
+    const Theme *th=theme_current();
+    color(th->hud[0],th->hud[1],th->hud[2]); rect(0,0,640,HUD);
+    color(th->hud_line[0],th->hud_line[1],th->hud_line[2]); rect(0,30,640,2);
     for(int i=0;i<4;i++) {
         int x=i*160+12;
-        if(i) { color(54,82,73); rect(x-9,7,2,17); }
+        if(i) { color(th->hud_line[0],th->hud_line[1],th->hud_line[2]); rect(x-9,7,2,17); }
         color(130,163,151); text(x,9,2,labels[i]);
         color(i==1?106:239,i==1?232:245,i==1?157:216);
         snprintf(value,sizeof(value),"%d",values[i]); text(x+82,9,2,value);
@@ -224,6 +261,7 @@ static void hud(const Game *g) {
 }
 void visual_draw(const Game *g,const Game *old,float phase,const char *heading,const char *subtitle,
                  const char *const *items,int count,int selected) {
+    sync_theme(g->foods);
     color(15,25,30); SDL_RenderClear(r);
     board(g,old,phase);
     hud(g);

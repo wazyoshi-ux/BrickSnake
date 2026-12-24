@@ -51,5 +51,11 @@ vm.runInContext(`
   if(screen!=='win'||body.length!==COLS*ROWS) throw Error('full square board');
   screen='run'; body=[[8,ROWS-1],[8,ROWS-2]]; dir=2; pending=null;turns=[]; step();
   if(screen!=='dying') throw Error('bottom boundary');
+  if(themeStart<0||themeStart>=themes.length) throw Error('theme start');
+  for(let k=0;k<themes.length;k++) {
+    foods=k*10;
+    if(theme()!==themes[(themeStart+k)%themes.length]) throw Error('theme every 10 foods');
+  }
+  foods=0;
 `,context);
 console.log('Browser preview logic checks passed.');
