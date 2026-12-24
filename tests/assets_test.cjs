@@ -1,6 +1,10 @@
 const fs=require('fs'), path=require('path'), assert=require('assert');
 const root=path.resolve(__dirname,'..');
-for(const name of ['head','body','apple','gem','coin']) {
+const spriteNames=['head','body','apple','strawberry','cherry','orange','banana',
+  'grapes','watermelon','lemon','gem','coin'];
+const header=fs.readFileSync(path.join(root,'src','sprites.h'),'utf8');
+assert.ok(header.includes('sprite_pixels['+spriteNames.length+'][256]'),'Sprite pixel table size');
+for(const name of spriteNames) {
   const b=fs.readFileSync(path.join(root,'assets','sprites',name+'.png'));
   assert.equal(b.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
   assert.equal(b.readUInt32BE(16),16); assert.equal(b.readUInt32BE(20),16);

@@ -7,7 +7,8 @@ const canvas=new Proxy({}, {get:(_,key)=>key==='fillRect'?(...args)=>rectangles.
 const element={getContext:()=>canvas};
 class Audio { play(){return Promise.resolve()} pause(){} }
 class Image { constructor(){this.complete=true;this.naturalWidth=16} }
-const context={document:{getElementById:()=>element,querySelectorAll:()=>[]},
+const context={document:{getElementById:()=>element,querySelectorAll:()=>[],
+  createElement:()=>({getContext:()=>canvas,width:0,height:0})},
   Audio,Image,localStorage:{getItem:()=>null,setItem:()=>{}},
   performance:{now:()=>0},requestAnimationFrame:()=>{},addEventListener:()=>{},Math};
 vm.createContext(context); vm.runInContext(script,context);
@@ -57,5 +58,18 @@ vm.runInContext(`
     if(theme()!==themes[(themeStart+k)%themes.length]) throw Error('theme every 10 foods');
   }
   foods=0;
+  if(!skins.includes(skin)||!headCanvas||headCanvas.src!=='assets/sprites/head.png') throw Error('skin');
+  const beforeSkin=skin;
+  screen='pause'; menu=0; confirm();
+  if(skin!==beforeSkin) throw Error('skin changed on resume');
+  randomizeSkin();
+  if(!skins.includes(skin)) throw Error('skin random');
+  if(itemNames.length!==10) throw Error('item count');
+  screen='run'; body=[[8,8],[7,8]]; food=[0,0];
 `,context);
+for(const [k,name] of vm.runInContext('itemNames',context).entries()) {
+  const before=drawnImages.length;
+  vm.runInContext(`foods=${k};draw();`,context);
+  assert.ok(drawnImages.slice(before).includes('assets/sprites/'+name+'.png'),'Item sprite '+name);
+}
 console.log('Browser preview logic checks passed.');

@@ -57,7 +57,60 @@ const coin=canvas();
 coin.ellipse(7.5,7.5,7,7.4,1); coin.ellipse(7.5,7.5,6.2,6.5,11);
 coin.ellipse(7.5,7,5.3,5.7,12); coin.ellipse(7.5,7,3.9,4.8,11);
 coin.box(7,3,2,8,12); coin.box(5,5,1,3,7); coin.dot(6,3,7);
-const sprites=[['head',head],['body',body],['apple',apple],['gem',gem],['coin',coin]];
+const strawberry=canvas();
+strawberry.ellipse(8,9.6,6,5.6,1); strawberry.ellipse(8,9.6,5,4.7,9);
+strawberry.ellipse(10.5,11,2.6,2.4,10);
+strawberry.box(4,3,8,2,3); strawberry.box(5,2,6,2,4);
+strawberry.box(3,4,3,2,3); strawberry.box(10,4,3,2,3);
+strawberry.box(7,1,2,2,5);
+for(const [x,y] of [[5,7],[8,7],[11,7],[6,10],[9,10],[12,10],[7,13],[10,13]]) strawberry.dot(x,y,7);
+const cherry=canvas();
+cherry.box(7,1,1,7,2); cherry.box(3,3,5,1,3); cherry.box(9,4,3,1,2);
+cherry.box(10,5,1,4,2); cherry.box(8,1,5,2,4); cherry.box(9,2,4,1,5);
+cherry.ellipse(4.8,11,4,4,1); cherry.ellipse(4.8,11,3.2,3.2,9);
+cherry.ellipse(11,11.5,4,4,1); cherry.ellipse(11,11.5,3.2,3.2,10);
+cherry.dot(3,9,7); cherry.dot(4,9,7); cherry.dot(9,10,7); cherry.dot(10,10,7);
+const orange=canvas();
+orange.ellipse(8,9.5,6.8,6,1); orange.ellipse(8,9.5,5.9,5.1,11);
+orange.ellipse(6.5,7.5,2.6,2.2,12); orange.dot(5,6,7); orange.dot(6,6,7);
+orange.box(7,2,2,2,2); orange.box(5,2,5,2,3); orange.box(9,1,4,2,4);
+orange.box(10,3,2,1,5);
+const banana=canvas();
+for(let x=2;x<=13;x++) {
+  const t=(x-7.5)/5.5, y=Math.round(9.5-4*t*t), thick=Math.abs(t)>0.85?2:Math.abs(t)>0.5?3:4;
+  banana.box(x,y-1,1,thick+2,1); banana.box(x,y,1,thick,12); banana.box(x,y,1,1,7);
+}
+for(let x=2;x<=13;x++) {
+  const t=(x-7.5)/5.5, y=Math.round(9.5-4*t*t);
+  banana.dot(x,y+(Math.abs(t)>0.85?2:Math.abs(t)>0.5?3:4),1);
+}
+banana.dot(2,5,8); banana.dot(3,6,8); banana.dot(13,5,8); banana.dot(12,6,8);
+const grapes=canvas();
+grapes.box(7,1,1,4,2); grapes.box(4,2,5,2,4); grapes.box(8,1,4,2,3);
+const berries=[[8,5],[5,7],[11,7],[8,8],[4,10],[8,11],[12,10],[6,13],[10,13]];
+for(const [x,y] of berries) grapes.ellipse(x,y,2.1,2.1,1);
+for(const [x,y] of berries) grapes.ellipse(x,y,1.5,1.5,14);
+for(const [x,y] of berries) grapes.dot(x-1,y-1,13);
+const watermelon=canvas();
+for(let y=3;y<=14;y++) {
+  const k=Math.sqrt(Math.max(0,1-((y-3)/11.5)**2));
+  const outer=Math.floor(k*7), rim=Math.floor(k*5.6), flesh=Math.floor(k*4.7);
+  watermelon.box(8-outer,y,outer*2+1,1,1);
+  watermelon.box(8-outer+1,y,outer*2-1,1,3);
+  if(y>=5) watermelon.box(8-rim,y,rim*2+1,1,7);
+  if(y>=6) watermelon.box(8-flesh,y,flesh*2+1,1,9);
+}
+for(const [x,y] of [[6,9],[10,9],[8,12],[5,7],[11,7]]) watermelon.dot(x,y,1);
+const lemon=canvas();
+lemon.ellipse(8,8,6.5,4.8,1); lemon.ellipse(8,8,5.6,4,12);
+lemon.dot(1,8,1); lemon.dot(14,8,1); lemon.dot(2,8,12); lemon.dot(13,8,12);
+lemon.box(5,5,3,1,7); lemon.dot(5,6,7);
+lemon.box(10,2,4,2,3); lemon.box(7,3,3,1,4);
+// Indices 0..1 are the snake, 2..11 are the rotating food items.
+const sprites=[['head',head],['body',body],
+  ['apple',apple],['strawberry',strawberry],['cherry',cherry],['orange',orange],
+  ['banana',banana],['grapes',grapes],['watermelon',watermelon],['lemon',lemon],
+  ['gem',gem],['coin',coin]];
 
 function crc32(buf) {
   let c=0xffffffff;
@@ -81,7 +134,8 @@ function png(pixels) {
 let header='#ifndef BRICK_SPRITES_H\n#define BRICK_SPRITES_H\n';
 header+='static const unsigned char sprite_palette[16][4] = {\n'+
   palette.map(p=>'{'+[...p].join(',')+'}').join(',\n')+'\n};\n';
-header+='static const unsigned char sprite_pixels[5][256] = {\n';
+header+='/* 0 head, 1 body, 2 apple, 3 strawberry, 4 cherry, 5 orange, 6 banana,\n   7 grapes, 8 watermelon, 9 lemon, 10 gem, 11 coin */\n';
+header+='static const unsigned char sprite_pixels[12][256] = {\n';
 header+=sprites.map(([name,c])=>{
   fs.writeFileSync(path.join(spritesDir,name+'.png'),png(c.pixels));
   return '{'+[...c.pixels].join(',')+'}';
@@ -142,4 +196,4 @@ for(let bar=0;bar<8;bar++) {
     noteInto(music,t+k*beat/2,beat*0.45,melody[bar][k],0.13,'tri');
 }
 wav('music',music);
-console.log('Generated 5 sprites, 5 effects and one music loop.');
+console.log('Generated 12 sprites, 5 effects and one music loop.');

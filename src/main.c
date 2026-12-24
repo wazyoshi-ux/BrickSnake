@@ -50,6 +50,7 @@ static void start_game(void) {
     previous=game;
     has_motion=0;
     screen=RUN; selected=0; last_step=SDL_GetTicks();
+    visual_randomize_snake();
     audio_play(S_START);
 }
 static void pause_game(void) {

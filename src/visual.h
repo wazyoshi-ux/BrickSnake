@@ -4,6 +4,7 @@
 #include "game.h"
 int visual_init(SDL_Renderer *renderer);
 void visual_close(void);
+void visual_randomize_snake(void);
 void visual_burst(Point cell, int kind);
 void visual_update(float dt);
 int visual_effects_active(void);

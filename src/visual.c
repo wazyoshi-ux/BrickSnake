@@ -19,9 +19,11 @@ static const unsigned char glyphs[36][7] = {
  {17,17,10,4,4,4,4},{31,1,2,4,8,16,31}
 };
 static SDL_Renderer *r;
-static SDL_Texture *textures[5];
+static SDL_Texture *textures[12];
 static SDL_Texture *board_texture;
-enum { HEAD, BODY, APPLE, GEM, COIN };
+enum { HEAD, BODY, APPLE, STRAWBERRY, CHERRY, ORANGE, BANANA,
+       GRAPES, WATERMELON, LEMON, GEM, COIN,
+       ITEM_COUNT=10, SPRITE_COUNT=12 };
 /* The HUD leaves 640 by 448 pixels for 20 by 14 square cells. */
 #if (640 % COLS) || (448 % ROWS) || ((640 / COLS) != (448 / ROWS))
 #error Board cells must be square and fit the viewport exactly
@@ -36,7 +38,7 @@ typedef struct {
     unsigned char dark[3], light[3], edge[3], rivet[3], detail[3], hud[3], hud_line[3];
 } Theme;
 /* Low-saturation slate, charcoal and taupe tones. No greens, reds, purples or golds,
-   so the green snake and apple/gem/coin sprites always stand out. */
+   so the snake and item sprites always stand out. */
 static const Theme themes[] = {
     {{28,36,46},{32,41,52},{41,52,64},{43,55,68},{50,62,76},{22,29,38},{48,60,72}},
     {{34,35,38},{38,40,43},{49,51,55},{52,54,58},{60,62,67},{26,27,30},{56,58,62}},
@@ -46,6 +48,26 @@ static const Theme themes[] = {
     {{38,35,40},{42,39,45},{54,50,57},{57,53,60},{66,61,69},{29,27,31},{61,57,64}}
 };
 #define THEME_COUNT ((int)(sizeof(themes)/sizeof(themes[0])))
+/* Six real-world snake colourways; entries map sprite palette indices 1..6. */
+typedef struct {
+    unsigned char outline[3], shadow[3], body[3], light[3], highlight[3], bright[3];
+} SnakeSkin;
+static const SnakeSkin skins[] = {
+    /* Emerald tree boa / green tree python */
+    {{23,43,49},{36,85,75},{55,157,91},{103,204,110},{151,223,132},{214,246,173}},
+    /* Corn snake: sandy orange-brown */
+    {{58,38,28},{112,68,44},{178,116,74},{214,160,108},{236,198,152},{246,224,190}},
+    /* Ball python: chocolate brown with cream */
+    {{40,30,24},{84,62,42},{138,104,68},{186,152,108},{216,190,150},{236,214,180}},
+    /* Blue morph tree boa: steel blue */
+    {{20,38,58},{34,78,118},{58,116,178},{94,158,210},{150,204,232},{204,234,246}},
+    /* Rat snake: silver grey */
+    {{28,32,36},{72,78,86},{126,132,140},{174,180,186},{210,216,220},{236,240,242}},
+    /* Rosy boa: dusty rose-taupe */
+    {{54,38,40},{108,76,76},{168,124,118},{204,166,156},{228,198,186},{244,222,212}}
+};
+#define SKIN_COUNT ((int)(sizeof(skins)/sizeof(skins[0])))
+static int skin_index;
 static int theme_start, theme_index;
 static unsigned int rnd(void) { seed=seed*1664525u+1013904223u; return seed; }
 static const Theme *theme_current(void) { return &themes[theme_index]; }
@@ -66,6 +88,31 @@ static void text(int x,int y,int scale,const char *s) {
 static void sprite(int id,int x,int y,int w,int h,double angle) {
     SDL_Rect q={x,y,w,h};
     if(textures[id]) SDL_RenderCopyEx(r,textures[id],NULL,&q,angle,NULL,SDL_FLIP_NONE);
+}
+static const unsigned char *skin_color(const SnakeSkin *sk,int idx) {
+    switch(idx) {
+    case 1: return sk->outline;
+    case 2: return sk->shadow;
+    case 3: return sk->body;
+    case 4: return sk->light;
+    case 5: return sk->highlight;
+    default: return sk->bright;
+    }
+}
+static SDL_Texture *make_head_texture(void) {
+    const SnakeSkin *sk=&skins[skin_index];
+    SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,16,16,32,SDL_PIXELFORMAT_RGBA32);
+    if(!s) return NULL;
+    for(int y=0;y<16;y++) for(int x=0;x<16;x++) {
+        unsigned char idx=sprite_pixels[HEAD][y*16+x];
+        const unsigned char *c=(idx>=1 && idx<=6)?skin_color(sk,idx):sprite_palette[idx];
+        unsigned char *px=(unsigned char *)s->pixels+y*s->pitch+x*4;
+        memcpy(px,c,3); px[3]=255;
+    }
+    SDL_Texture *t=SDL_CreateTextureFromSurface(r,s);
+    SDL_FreeSurface(s);
+    if(t) SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);
+    return t;
 }
 static SDL_Texture *make_board_texture(void) {
     SDL_Surface *s=SDL_CreateRGBSurfaceWithFormat(0,BW,BH,32,SDL_PIXELFORMAT_RGBA32);
@@ -90,12 +137,20 @@ static SDL_Texture *make_board_texture(void) {
     SDL_Texture *t=SDL_CreateTextureFromSurface(r,s);
     SDL_FreeSurface(s); return t;
 }
+void visual_randomize_snake(void) {
+    skin_index=(int)(rnd() % (unsigned int)SKIN_COUNT);
+    SDL_Texture *t=make_head_texture();
+    if(t) {
+        if(textures[HEAD]) SDL_DestroyTexture(textures[HEAD]);
+        textures[HEAD]=t;
+    }
+}
 int visual_init(SDL_Renderer *renderer) {
     r=renderer;
     seed=(unsigned int)SDL_GetTicks() ^ (unsigned int)SDL_GetPerformanceCounter();
     theme_start=(int)(rnd() % (unsigned int)THEME_COUNT);
     theme_index=theme_start;
-    for(int s=0;s<5;s++) {
+    for(int s=1;s<SPRITE_COUNT;s++) {
         SDL_Surface *surface=SDL_CreateRGBSurfaceWithFormat(0,16,16,32,SDL_PIXELFORMAT_RGBA32);
         if(!surface) return 0;
         for(int y=0;y<16;y++) for(int x=0;x<16;x++) {
@@ -107,12 +162,14 @@ int visual_init(SDL_Renderer *renderer) {
         if(!textures[s]) return 0;
         SDL_SetTextureBlendMode(textures[s],SDL_BLENDMODE_BLEND);
     }
+    visual_randomize_snake();
+    if(!textures[HEAD]) return 0;
     board_texture=make_board_texture();
     return 1;
 }
 void visual_close(void) {
     if(board_texture) { SDL_DestroyTexture(board_texture); board_texture=NULL; }
-    for(int i=0;i<5;i++) if(textures[i]) { SDL_DestroyTexture(textures[i]); textures[i]=NULL; }
+    for(int i=0;i<SPRITE_COUNT;i++) if(textures[i]) { SDL_DestroyTexture(textures[i]); textures[i]=NULL; }
 }
 static void sync_theme(int foods) {
     int want=(theme_start + foods/10) % THEME_COUNT;
@@ -185,9 +242,10 @@ static void snake_stroke(const MotionPoint *path,int count,int radius,int ox,int
     if(n) SDL_RenderFillRects(r,stroke_shapes,n);
 }
 static void snake_body(const Game *g,const MotionPoint *path,int count) {
-    color(23,43,42); snake_stroke(path,count,13,0,0);
-    color(55,157,91); snake_stroke(path,count,11,0,0);
-    color(103,204,110); snake_stroke(path,count,2,-3,-5);
+    const SnakeSkin *sk=&skins[skin_index];
+    color(sk->outline[0],sk->outline[1],sk->outline[2]); snake_stroke(path,count,13,0,0);
+    color(sk->body[0],sk->body[1],sk->body[2]); snake_stroke(path,count,11,0,0);
+    color(sk->light[0],sk->light[1],sk->light[2]); snake_stroke(path,count,2,-3,-5);
     for(int pass=0;pass<3;pass++) {
         int n=0;
         for(int i=1;i<g->length-1;i++) {
@@ -197,9 +255,9 @@ static void snake_body(const Game *g,const MotionPoint *path,int count) {
             if(pass==1) stroke_shapes[n++]=(SDL_Rect){x-3+shift,y,3,1};
             if(pass==2) stroke_shapes[n++]=(SDL_Rect){x+3+shift,y+4,2,2};
         }
-        if(pass==0) color(37,112,70);
-        if(pass==1) color(151,223,132);
-        if(pass==2) color(70,166,91);
+        if(pass==0) color(sk->shadow[0],sk->shadow[1],sk->shadow[2]);
+        if(pass==1) color(sk->highlight[0],sk->highlight[1],sk->highlight[2]);
+        if(pass==2) color(sk->body[0],sk->body[1],sk->body[2]);
         if(n) SDL_RenderFillRects(r,stroke_shapes,n);
     }
 }
@@ -224,7 +282,7 @@ static void board(const Game *g,const Game *old,float phase) {
     if(g->status!=WON) {
         int x=BX+g->food.x*TW, y=BY+g->food.y*TH;
         color(19,35,32); rect(x+5,y+25,22,3);
-        sprite(APPLE+(g->foods%3),x,y,TW,TH,0);
+        sprite(APPLE+(g->foods%ITEM_COUNT),x,y,TW,TH,0);
     }
     MotionPoint path[CELLS+2];
     int count=motion_path(g,old,phase,path,TW,BX,BY);
